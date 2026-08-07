@@ -225,9 +225,6 @@
     <ClInclude Include="ReflectionYml.h">
       <Filter>Core.Reflection</Filter>
     </ClInclude>
-    <ClInclude Include="ReflectionImGuiHelper.h">
-      <Filter>Core.Reflection</Filter>
-    </ClInclude>
     <ClInclude Include="Core.Coroutine.h">
       <Filter>Core.Coroutine</Filter>
     </ClInclude>
@@ -313,9 +310,6 @@
       <Filter>Utility</Filter>
     </ClInclude>
     <ClInclude Include="EngineBootstrap.h">
-      <Filter>EngineBootstrap</Filter>
-    </ClInclude>
-    <ClInclude Include="GlobalImGuiContext.h">
       <Filter>EngineBootstrap</Filter>
     </ClInclude>
     <ClInclude Include="plf_colony.h">

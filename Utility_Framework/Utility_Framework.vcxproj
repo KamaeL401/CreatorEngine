@@ -65,7 +65,6 @@
     <ClInclude Include="EngineBootstrap.h" />
     <ClInclude Include="FileDialog.h" />
     <ClInclude Include="FileIO.h" />
-    <ClInclude Include="GlobalImGuiContext.h" />
     <ClInclude Include="HashingString.h" />
     <ClInclude Include="HLSLCompiler.h" />
     <ClInclude Include="Paklib.hpp" />
@@ -84,7 +83,6 @@
     <ClInclude Include="QuadTree.h" />
     <ClInclude Include="Reflection.hpp" />
     <ClInclude Include="ReflectionFunction.h" />
-    <ClInclude Include="ReflectionImGuiHelper.h" />
     <ClInclude Include="ReflectionMecro.h" />
     <ClInclude Include="ReflectionRegister.h" />
     <ClInclude Include="ReflectionType.h" />

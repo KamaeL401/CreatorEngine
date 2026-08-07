@@ -15,6 +15,7 @@ RenderEngine/DataSystem.cpp -> fa.h
 RenderEngine/DataSystem.h -> ImGuiRegister.h
 RenderEngine/EditorImGuiTexture.cpp -> ImGuiDx12Shell.h
 RenderEngine/GizmoRenderer.cpp -> <심볼-직접사용>
+RenderEngine/ImGuiRenderer.cpp -> GlobalImGuiContext.h
 RenderEngine/ImGuiRenderer.cpp -> IconsFontAwesome6.h
 RenderEngine/ImGuiRenderer.cpp -> ImGuiDx12Shell.h
 RenderEngine/ImGuiRenderer.cpp -> Profiler.h
@@ -39,7 +40,4 @@ ScriptBinder/ComponentFactory.cpp -> NodeEditor.h
 ScriptBinder/PrefabEditor.h -> ImGuiRegister.h
 ScriptBinder/Scene.cpp -> Profiler.h
 ScriptBinder/SceneManager.cpp -> Profiler.h
-Utility_Framework/GlobalImGuiContext.h -> ImGui.h
 Utility_Framework/ReflectionFunction.h -> imgui.h
-Utility_Framework/ReflectionImGuiHelper.h -> <심볼-직접사용>
-Utility_Framework/imgui-filebrowser/imfilebrowser.h -> <심볼-직접사용>
