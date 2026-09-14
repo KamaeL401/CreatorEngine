@@ -856,6 +856,16 @@ Run-Step "다중 파일 glTF 임포트" {
     & pwsh -NoProfile -File `
         (Join-Path $PSScriptRoot "verify-model-multifile-import.ps1") -Work $Work
 }
+# PHASE 13 — 포즈 샘플러 계약. 합성 트랙에 대한 순수 함수 출력이라 Editor 빌드가
+# 필요 없고(프로브를 cl.exe로 직접 컴파일한다) 자산에도 기대지 않는다.
+#
+# 이 자리가 비어 있었다는 사실 자체가 착수의 근거였다 — PHASE 13 S1을 세우다가
+# "포즈 산술을 잠그는 장치"가 저장소에 하나도 없다는 것이 드러났다(설계 문서
+# §1.4 정정). S2'가 키 검색·채널 베이크를 고쳐 쓰는데 비교할 기준이 없었다.
+Run-Step "포즈 샘플러 계약" {
+    & pwsh -NoProfile -File `
+        (Join-Path $PSScriptRoot "verify-animation-pose-contract.ps1")
+}
 # I6-B4b 후속: 콘텐츠 브라우저 드롭 경로(LoadCachedModelShared)의 재생
 # 바인딩. 라이브 게이트는 model.load 쪽만 태워서 이 경로가 구멍이었고,
 # legacy 재귀 틱을 걷자 "드롭한 애니메이션 모델이 안 그려진다"로 나왔다.
