@@ -31,7 +31,10 @@ if (-not (Test-Path $Exe)) { "실행 파일이 없다: $Exe"; exit 1 }
 $Exe = (Resolve-Path -LiteralPath $Exe).Path
 
 $scene = Join-Path $repoRoot "Dynamic_CPP\Assets\Scenes\FT_Primitives.creator"
-$model = Join-Path $repoRoot "Dynamic_CPP\Assets\Models\Gunner_F_Mythic.glb"
+# 2026-09-15 — Gunner_F_Mythic.glb 는 저장소에 없다(게이트가 그것 때문에 빨갰다).
+# 코퍼스에 남은 스킨 캐릭터는 SU_Mythic(59본) 하나이고, 드롭 경로를 재는 데는
+# 어느 스킨 모델이든 같다.
+$model = Join-Path $repoRoot "Dynamic_CPP\Assets\Models\SU_Mythic.glb"
 foreach ($required in @($scene, $model)) {
     if (-not (Test-Path $required)) { "자산이 없다: $required"; exit 1 }
 }
@@ -64,7 +67,7 @@ $fail = @()
 # MBC10: 관측은 읽기 전용 스냅샷(assets.modeldiag)이다 — 제품 stdout 토큰은 없다.
 $diag = [regex]::Match($log, '\[CLI\] assets\.modeldiag meshResolveGeneration=(\d+) meshResolveFailed=(\d+) instantiateGeneration=(\d+) instantiateRejected=(\d+) tickGeneration=(\d+) tickNone=(\d+) lastInstantiated=(\S+)')
 if (-not $diag.Success) { $fail += "1 assets.modeldiag 스냅샷이 없다" }
-elseif ([int]$diag.Groups[3].Value -lt 1 -or $diag.Groups[7].Value -ne 'Gunner_F_Mythic') {
+elseif ([int]$diag.Groups[3].Value -lt 1 -or $diag.Groups[7].Value -ne 'SU_Mythic') {
     $fail += "1 드롭한 모델의 인스턴스화가 generation 경로가 아니다 — LoadModelAssetGenerationByPath를 확인하라: $($diag.Value)"
 }
 # ③ ★ 핵심 — 재생 바인딩이 섰는가. 'none'은 "이 애니메이터는 안 돈다"이고,
@@ -77,9 +80,27 @@ if ($tickNone -ne 0) {
 if (-not $diag.Success -or [int]$diag.Groups[5].Value -lt 1) {
     $fail += "3b 드롭한 모델이 generation 틱을 한 번도 안 탔다"
 }
-# ④ 포즈 산출까지 실제로 성립하는가(바인딩만 서고 표본이 0이면 ③이 공짜다).
-if ($log -notmatch 'experiment\.animtick pass animators=[1-9]\d* .* samples=[1-9]\d*') {
-    $fail += "4 드롭한 모델에서 포즈 표본이 나오지 않았다 — animtick 출력을 확인하라"
+# ④ 포즈 산출까지 실제로 성립하는가(바인딩만 서고 아무것도 안 돌면 ③이 공짜다).
+#
+#   2026-09-15 — 옛 단정은 `experiment.animtick pass ...` 를 grep 했는데 그
+#   명령은 등록부에서 은퇴했다(실행하면 Unknown commandlet). 즉 이 축은 한동안
+#   "없는 출력을 못 찾아서" 실패하고 있었다. 라이브 등록부를 그대로 읽는
+#   animator.status 로 바꾼다 — 드롭한 모델이 generation 경로로 바인딩됐고,
+#   지난 프레임에 실제로 틱을 돌았고, 본이 붙어 있는가.
+$cost = [regex]::Match($log, '\[CLI\] animator\.status cost \S+ ms=[\d.]+ bones=(\d+) ticked=(\d+)')
+if (-not $cost.Success) {
+    $fail += "4 animator.status 가 애니메이터를 하나도 보고하지 않았다"
+}
+else {
+    if ([int]$cost.Groups[2].Value -ne 1) {
+        $fail += "4 드롭한 모델이 지난 프레임에 틱을 돌지 않았다(ticked=$($cost.Groups[2].Value))"
+    }
+    if ([int]$cost.Groups[1].Value -lt 1) {
+        $fail += "4b 드롭한 모델에 본이 붙지 않았다(bones=$($cost.Groups[1].Value))"
+    }
+}
+if ($log -notmatch '\[CLI\] animator\.status \S+ path=generation ') {
+    $fail += "4c 드롭한 모델의 재생 데이터 경로가 generation 이 아니다"
 }
 
 if ($fail.Count -gt 0) {

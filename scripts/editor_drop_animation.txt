@@ -8,6 +8,14 @@
 # model.loadcached가 그 경로를 CLI로 연다 — 이 시나리오가 재는 것은 픽셀이
 # 아니라 **재생 바인딩이 서는가**다(팔레트가 안 쓰이면 스킨 정점이 원점으로
 # 접혀 화면에서 사라진다).
+#
+# ★ 2026-09-15 — 포즈 표본 관측을 experiment.animtick 에서 animator.status 로
+#   바꿨다. 그 명령은 등록부에서 은퇴했는데 이 시나리오에 남아 있어서 매 실행
+#   Unknown commandlet 으로 떨어졌고, 게이트가 쓰던 자산(Gunner_F_Mythic.glb)도
+#   저장소에서 사라져 run-all 의 이 칸이 빨간 채로 서 있었다. animator.status 는
+#   라이브 등록부를 그대로 읽으므로 같은 것을 잰다 — 바인딩이 섰는가(path),
+#   실제로 도는가(ticked), 본이 붙었는가(bones).
+#   포즈 **산술**의 회귀는 여기가 아니라 verify-animation-pose-contract 가 잰다.
 
 scene.switch __SCENE__
 wait 60
@@ -15,7 +23,7 @@ model.loadcached __MODEL__
 wait 120
 model.place __MODEL_NAME__
 wait 90
-experiment.animtick
+animator.status
 assets.modeldiag
 wait 10
 quit
