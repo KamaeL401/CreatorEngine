@@ -2,6 +2,7 @@
 #include "DX12PSOManager.h"
 #include "DX12DeviceResources.h"
 #include "PathFinder.h"
+#include "CpuRuntime.h"
 
 #include <algorithm>
 #include <fstream>
@@ -276,15 +277,17 @@ void DX12PSOManager::Shutdown()
 {
     // 진행 중인 비동기 컴파일을 모두 회수한 뒤에 해제해야 한다 —
     // future가 잡고 있는 디바이스 참조가 남으면 종료 순서가 꼬인다.
-    std::vector<std::shared_future<ComPtr<ID3D12PipelineState>>> inFlight;
+    // 핸들은 이동만 된다. 맵에서 꺼내 오면 잠금은 바로 풀리고, 기다리는 동안
+    // 맵은 비어 있다 — 공유 상태를 복제하던 shared_future가 하던 일과 같다.
+    std::vector<flowpool::request<ComPtr<ID3D12PipelineState>>> inFlight;
     {
         std::lock_guard<std::mutex> guard(m_mutex);
-        for (auto& [hash, future] : m_pending) inFlight.push_back(future);
+        for (auto& [hash, request] : m_pending) inFlight.push_back(std::move(request));
         m_pending.clear();
     }
-    for (auto& future : inFlight)
+    for (auto& request : inFlight)
     {
-        if (future.valid()) future.wait();
+        if (request.valid()) request.wait();
     }
 
     std::lock_guard<std::mutex> guard(m_mutex);
@@ -575,15 +578,17 @@ std::uint32_t DX12PSOManager::InvalidatePipelines(RHICompletionPoint retireAfter
 {
     // 진행 중인 컴파일은 회수한다 — 옛 바이트코드를 참조하는 작업이 남으면
     // 리로드로 해제된 블롭을 읽을 수 있다.
-    std::vector<std::shared_future<ComPtr<ID3D12PipelineState>>> inFlight;
+    // 핸들은 이동만 된다. 맵에서 꺼내 오면 잠금은 바로 풀리고, 기다리는 동안
+    // 맵은 비어 있다 — 공유 상태를 복제하던 shared_future가 하던 일과 같다.
+    std::vector<flowpool::request<ComPtr<ID3D12PipelineState>>> inFlight;
     {
         std::lock_guard<std::mutex> guard(m_mutex);
-        for (auto& [hash, future] : m_pending) inFlight.push_back(future);
+        for (auto& [hash, request] : m_pending) inFlight.push_back(std::move(request));
         m_pending.clear();
     }
-    for (auto& future : inFlight)
+    for (auto& request : inFlight)
     {
-        if (future.valid()) future.wait();
+        if (request.valid()) request.wait();
     }
 
     std::lock_guard<std::mutex> guard(m_mutex);
@@ -698,12 +703,20 @@ DX12PSOManager::RequestState DX12PSOManager::Request(const RHIGraphicsPipelineDe
         if (pendingIt != m_pending.end())
         {
             // 아직 컴파일 중이면 이 프레임은 폴백으로 간다.
-            if (pendingIt->second.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+            if (flowpool::request_status::running == pendingIt->second.status())
             {
                 return RequestState::Pending;
             }
 
-            ComPtr<ID3D12PipelineState> pso = pendingIt->second.get();
+            // 취소·실패한 컴파일에서는 결과를 꺼낼 수 없다. 부분 결과가 없는
+            // 계약이므로 여기서 갈라 주면 된다.
+            if (flowpool::request_status::complete != pendingIt->second.status())
+            {
+                m_pending.erase(pendingIt);
+                return RequestState::Failed;
+            }
+
+            ComPtr<ID3D12PipelineState> pso = pendingIt->second.take();
             m_pending.erase(pendingIt);
             if (!pso) return RequestState::Failed;
 
@@ -714,14 +727,17 @@ DX12PSOManager::RequestState DX12PSOManager::Request(const RHIGraphicsPipelineDe
         }
 
         // 미스 — 백그라운드 컴파일을 걸고 이 프레임은 넘긴다.
-        // desc를 값으로 복사해 넘긴다. 셰이더 바이트코드 포인터는 호출부가
-        // 컴파일 완료까지 살려 둬야 한다(블롭 수명은 PSOManager가 모른다).
-        m_pending.emplace(hash, std::async(std::launch::async,
-            [this, desc, hash]() -> ComPtr<ID3D12PipelineState>
+        // desc는 요청이 가진다. 셰이더 바이트코드가 가리키는 블롭의 수명은
+        // 여전히 호출부 몫이다 — 요청이 가지는 것은 desc이지 블롭이 아니다.
+        //
+        // 컴파일은 CPU를 쓰다가 파일에서 막히기도 하므로 I/O runtime이다.
+        m_pending.emplace(hash, Engine::IoRuntime().submit(desc,
+            [this, hash](RHIGraphicsPipelineDesc& desc, flowpool::cancellation)
+                -> ComPtr<ID3D12PipelineState>
             {
                 std::string ignored;
                 return CreateOne(desc, hash, ignored);
-            }).share());
+            }));
     }
 
     return RequestState::Pending;

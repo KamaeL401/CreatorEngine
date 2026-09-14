@@ -1,4 +1,5 @@
 #include "AnimationJob.h"
+#include "CpuRuntime.h"
 #include "RenderScene.h"
 #include "BoneRegion.h"
 #include "SceneManager.h"
@@ -36,7 +37,8 @@ int CurrentKeyIndex(std::vector<T>& keys, double time)
 
 AnimationJob::AnimationJob()
 {
-	m_UpdateThreadPool = new ThreadPool<std::function<void()>>(8); // 8 threads for animation updates
+	// 전용 스레드 풀 8개는 Engine::CpuRuntime()의 공용 arena로 대체했다.
+	// 이 경로만 쓰는 스레드를 따로 세우지 않는다 — 근거는 CpuRuntime.h.
 	m_sceneLoadedHandle = SceneManagers->sceneLoadedEvent.AddRaw(this, &AnimationJob::PrepareAnimation);
     m_AnimationUpdateHandle = SceneManagers->InternalAnimationUpdateEvent.AddRaw(this, &AnimationJob::Update);
 	m_sceneUnloadedHandle = SceneManagers->sceneUnloadedEvent.AddRaw(this, &AnimationJob::CleanUp);
@@ -55,8 +57,6 @@ void AnimationJob::Finalize()
 		std::lock_guard<std::mutex> lock(m_animatorMutex);
 		m_animators.clear();
 	}
-	delete m_UpdateThreadPool;
-	m_UpdateThreadPool = nullptr;
 }
 
 void AnimationJob::RegisterAnimator(Animator* animator)
@@ -106,64 +106,91 @@ void AnimationJob::Update(float deltaTime)
 {
 	const auto currentAnimators = SnapshotAnimators();
 
-    for(const auto& animator : currentAnimators)
+    // 1) 직렬 준비. 병렬로 돌려서 득이 없는 몫을 전부 여기서 끝낸다.
+    //
+    //    범위 분할은 "원소 하나당 비용이 비슷하다"를 전제로 값이 나온다.
+    //    animator 포인터를 그대로 구간에 넘기면 그 전제가 두 번 깨졌다.
+    //    첫째, 꺼져 있거나 스켈레톤이 없는 animator도 구간의 한 자리를
+    //    차지하면서 비용은 0이라 구간마다 실제 부하가 달라졌다. 둘째,
+    //    generation shared_ptr 사본이 구간 안에 있어 워커들이 같은 제어
+    //    블록의 참조수를 동시에 두드렸다 — 같은 모델을 쓰는 animator가
+    //    여럿이면 그 캐시 라인 하나가 전부의 병목이 된다.
+    //
+    //    준비 자체는 포즈 평가에 비하면 싸고, 게임 스레드 하나에서만
+    //    돌므로 참조수 증감이 코어를 넘지 않는다.
+    m_ticks.clear();
+    m_ticks.reserve(currentAnimators.size());
+    for (Animator* animator : currentAnimators)
     {
-		if (nullptr == animator || !animator->IsEnabled()) continue;
-        std::vector<std::weak_ptr<AnimationController>> controllers;
-        for (auto& sharedcontroller : animator->m_animationControllers)
+        if (nullptr == animator || !animator->IsEnabled()) continue;
+
+        const bool hasExpiredController = std::any_of(
+            animator->m_animationControllers.begin(),
+            animator->m_animationControllers.end(),
+            [](const std::shared_ptr<AnimationController>& controller)
+            { return nullptr == controller; });
+        if (hasExpiredController) continue;
+
+        // PHASE 3.75 MBC8 — typed 정본이 첫 축이다(스위치 무관). generation
+        // shared_ptr을 이 프레임 동안 붙들어 바인딩 교체와 겹쳐도 데이터가 산다.
+        std::shared_ptr<const assets::ModelAssetGeneration> generation =
+            animator->m_modelGeneration;
+        const assets::ModelSkeletonAsset* typedSkeleton =
+            generation ? generation->Skeleton() : nullptr;
+        if (!animator->m_tickPathLogged)
         {
-            controllers.push_back(sharedcontroller);
+            animator->m_tickPathLogged = true;
+            ModelConsumptionDiagnostics::NoteTickPath(nullptr != typedSkeleton);
         }
-        
-        // raw Animator* 캡처의 안전 근거는 "이 함수가 NotifyAllAndWait까지 반드시
-        // 도달해 잡을 프레임 안에서 완결한다"는 불변식이다 — 여기서 return으로
-        // 함수를 빠져나가면 이미 Enqueue된 잡이 대기 없이 프레임 경계를 넘어
-        // UAF가 된다(적대 리뷰 발견 1). 그래서 이 애니메이터만 건너뛴다.
-        const bool hasExpiredController = std::any_of(controllers.begin(), controllers.end(),
-            [](const std::weak_ptr<AnimationController>& controller) { return controller.lock() == nullptr; });
-        if (hasExpiredController)
-            continue;
-        m_UpdateThreadPool->Enqueue([this, animator, controllers, delta = deltaTime] ()
+
+        // I6-B4b — 재생 경로가 하나다. legacy 재귀 폴백은 걷혔고, typed
+        // 바인딩이 없으면 이 animator는 이번 프레임에 아무것도 하지 않는다.
+        // 그러니 구간에 싣지 않는다.
+        if (nullptr == typedSkeleton) continue;
+
+        float deltaT = deltaTime;
+        if (animator->m_stopTimer > 0.f)
         {
-            // I6-B4b — 재생 경로가 하나다. legacy 재귀 폴백(UsesMultipleControllers
-            // 분기 · UpdateBone/UpdateBlendBone/UpdateBoneLayer ~200줄)을 걷었다.
-            // 그 폴백이 살아 있으면 Animator가 legacy Skeleton을 들고 있어야 하고,
-            // 그것이 타입 은퇴를 막는 마지막 런타임 소비였다.
-            //
-            // ★ 폴백을 지운 값은 "폴백이 돌 상황"이 없어지는 것이 아니다 —
-            //   experiment 바인딩이 없으면 이제 **애니메이션이 안 돈다**.
-            //   코퍼스에서 그 상황은 0건이고(Assimp 폴백 발화 0 · 14모델 전부
-            //   importer가 덮는다), A/B 스위치 off가 그 상태다. 즉 스위치의
-            //   애니메이션 차원은 이 슬라이스로 은퇴한다(정점 차원은 남는다).
-            // PHASE 3.75 MBC8 — typed 정본이 첫 축이다(스위치 무관). generation
-            // shared_ptr을 이 잡 안에서 붙들어 바인딩 교체와 겹쳐도 데이터가 산다.
-            const std::shared_ptr<const assets::ModelAssetGeneration> generation =
-                animator->m_modelGeneration;
-            const assets::ModelSkeletonAsset* typedSkeleton =
-                generation ? generation->Skeleton() : nullptr;
-            if (!animator->m_tickPathLogged)
+            animator->m_stopDuration += deltaTime;
+            animator->m_stopTimer -= deltaTime;
+            deltaT = 0.f;
+            if (animator->m_stopTimer <= 0.f)
             {
-                animator->m_tickPathLogged = true;
-                ModelConsumptionDiagnostics::NoteTickPath(nullptr != typedSkeleton);
+                deltaT = animator->m_stopDuration;
+                animator->m_stopDuration = 0.f;
             }
-            if (nullptr == typedSkeleton) return;
+        }
 
-            float deltaT = delta;
-            if (animator->m_stopTimer > 0.f) {
-                animator->m_stopDuration += delta;
-                animator->m_stopTimer -= delta;
-                deltaT = 0.f;
-                if (animator->m_stopTimer <= 0.f) {
-                    deltaT = animator->m_stopDuration;
-                    animator->m_stopDuration = 0.f;
-                }
-            }
-
-            TickGeneration(*animator, *generation, deltaT);
-        });
+        m_ticks.push_back({ animator, std::move(generation), deltaT });
     }
 
-    m_UpdateThreadPool->NotifyAllAndWait();
+    // 2) 병렬 구간. 남은 것은 포즈 평가뿐이고, 원소는 전부 일한다.
+    //
+    //    옛 구현은 전용 8스레드 풀에 animator마다 Enqueue하고
+    //    NotifyAllAndWait로 막았다. 정상 반환이 곧 완료라는 계약은 같고,
+    //    바뀐 것은 그 일을 이 경로 전용 스레드가 아니라 엔진 공용 arena가
+    //    한다는 것이다.
+    //
+    //    raw Animator* 의 안전 근거는 스냅샷 주석에 있다. 이 호출은 정상
+    //    반환 시점이 곧 전 구간 완료라 잡이 프레임 경계를 넘지 않는다 —
+    //    옛 NotifyAllAndWait가 지키던 불변식 그대로다.
+    Engine::CpuRuntime().parallel_for(
+        m_ticks.size(), 1,
+        [this](size_t first, size_t last)
+        {
+            for (size_t index = first; index < last; ++index)
+            {
+                const AnimationTick& tick = m_ticks[index];
+                TickGeneration(*tick.animator, *tick.generation, tick.deltaT);
+            }
+        }
+    );
+
+    // 페이로드는 이 구간보다 오래 살 이유가 없다. 남겨 두면 틱이 붙든
+    // generation 사본과 Animator* 가 다음 Update까지 그대로 있어, 씬을
+    // 내린 뒤에도 모델 에셋이 프레임 하나를 더 버틴다. capacity는 남으므로
+    // 다음 프레임 reserve는 여전히 공짜다.
+    m_ticks.clear();
 
 	// X7 — worker는 Animator 소유 pose/socket staging만 쓴다. Scene packed
 	// storage와 부착 오브젝트 Transform은 모든 job이 끝난 이 barrier 뒤에서

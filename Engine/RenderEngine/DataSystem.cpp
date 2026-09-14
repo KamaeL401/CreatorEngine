@@ -14,7 +14,7 @@
 // SceneManager.h가 여기 있었다. LoadAssetBundle이 씬 매니저가 들고 있던
 // 스레드풀을 빌려 쓰느라 층 3이 층 4를 올려다봤다. 풀의 소유를 층 1로
 // 내리면서(WorkerPool.h) 그 이유가 사라졌다 — PHASE 4-3 슬라이스 3.
-#include "WorkerPool.h"
+#include "CpuRuntime.h"
 // Meta::Serialize / Deserialize. SceneManager.h가 ReflectionYml.h를 대신
 // 끌어와 주던 자리다 — 빌려 쓰던 것을 직접 든다.
 #include "ReflectionYml.h"
@@ -1234,17 +1234,17 @@ std::shared_ptr<Texture> DataSystem::LoadSharedTexture(std::string_view filePath
 	{
 		{
 			std::lock_guard<std::mutex> guard(m_textureMutex);
-			switch (type)
-			{
-			case DataSystem::TextureFileType::Texture:
-				Textures[name] = texture;
-				break;
-			case DataSystem::TextureFileType::UITexture:
-				UITextures[name] = texture;
-				break;
-			case DataSystem::TextureFileType::SpriteSheet:
-				SpriteSheets[name] = texture;
-				break;
+				switch (type)
+				{
+				case DataSystem::TextureFileType::Texture:
+					Textures[name] = texture;
+					break;
+				case DataSystem::TextureFileType::UITexture:
+					UITextures[name] = texture;
+					break;
+				case DataSystem::TextureFileType::SpriteSheet:
+					SpriteSheets[name] = texture;
+					break;
 			default:
 				break;
 			}
@@ -1670,13 +1670,21 @@ file::path DataSystem::GetFilePath(FileGuid fileguid) const
 
 void DataSystem::LoadAssetBundle(const AssetBundle& bundle)
 {
-	for (const auto& entry : bundle.assets)
+	// 자산 하나가 곧 한 덩이다(grain 1 + fixed). 옛 경로가 항목마다 Enqueue하던
+	// 입자 그대로이고, 자산마다 읽는 양이 크게 다르므로 잘게 자르는 편이 맞다.
+	//
+	// 이 일은 디스크에서 막히므로 프레임 arena가 아니라 I/O runtime에 낸다.
+	// 정상 반환이 곧 전 항목 완료라는 계약은 NotifyAllAndWait와 같다.
+	Engine::IoRuntime().parallel_for(
+		bundle.assets.size(), 1, flowpool::range_split::fixed,
+		[this, &bundle](size_t first, size_t last)
 	{
-		auto type = static_cast<ManagedAssetType>(entry.assetTypeID);
-		file::path name = entry.assetName;
-
-		WorkerPools->Enqueue([this, type, name]
+		for (size_t index = first; index < last; ++index)
 		{
+			const auto& entry = bundle.assets[index];
+			auto type = static_cast<ManagedAssetType>(entry.assetTypeID);
+			file::path name = entry.assetName;
+
 			switch (type)
 			{
 			case ManagedAssetType::Model:
@@ -1696,10 +1704,8 @@ void DataSystem::LoadAssetBundle(const AssetBundle& bundle)
 			default:
 				break;
 			}
-		});
-	}
-
-	WorkerPools->NotifyAllAndWait();
+		}
+	});
 }
 
 void DataSystem::RetainAssets(const AssetBundle& bundle)

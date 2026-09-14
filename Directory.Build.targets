@@ -45,6 +45,10 @@
   <ItemDefinitionGroup Condition="'$(MSBuildProjectExtension)' == '.vcxproj'">
     <ClCompile>
       <AdditionalIncludeDirectories>$(SolutionDir)ThirdParty\Mathematics\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <!-- FlowPool도 같은 사정이다. CpuRuntime.h가 Scene.h·SceneManager.h의
+           멤버 타입이라 씬을 여는 프로젝트는 전부 이것을 연다 — Editor와
+           Player 포함. 실행 백엔드 oneTBB는 vcpkg가 따로 배선한다. -->
+      <AdditionalIncludeDirectories>$(SolutionDir)ThirdParty\FlowPool\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <!-- Windows.h의 함수형 min/max 매크로가 Mathematics의 min/max API를
            include 순서에 따라 치환하지 못하게 native 빌드 전체에서 차단한다. -->
       <PreprocessorDefinitions>NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>

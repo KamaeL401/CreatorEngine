@@ -1,6 +1,5 @@
 #pragma once
 #include "../Utility_Framework/Core.Minimal.h"
-#include "../Utility_Framework/Core.Thread.hpp"
 #include <mathematics/matrix4x4.hpp>
 
 class RenderScene;
@@ -46,10 +45,25 @@ private:
 	// 재생 틱 — 데이터 출처는 typed generation 하나다(구현부 뷰 템플릿 참조).
 	void TickGeneration(Animator& animator,
 		const assets::ModelAssetGeneration& generation, float deltaT);
+	// 프레임 잡 페이로드. 병렬 구간이 받는 원소는 "이미 돌기로 확정된 틱"
+	// 하나이고, 그 이상 아무것도 아니다 — 필터도 참조수 증감도 진단도
+	// 앞선 직렬 준비가 끝냈다. 근거는 구현부 Update 주석에 있다.
+	struct AnimationTick
+	{
+		Animator* animator;
+		// 틱이 도는 동안 generation을 살려 둔다. 사본은 준비 단계에서
+		// 만들어지고 이 벡터와 함께 죽으므로, 병렬 구간에는 제어 블록을
+		// 건드리는 연산이 하나도 남지 않는다.
+		std::shared_ptr<const assets::ModelAssetGeneration> generation;
+		float deltaT;
+	};
+	// 프레임마다 새로 잡지 않으려고 멤버로 둔다. Update는 게임 스레드
+	// 하나에서만 불린다.
+	std::vector<AnimationTick> m_ticks;
+
 	Core::DelegateHandle m_sceneLoadedHandle;
 	Core::DelegateHandle m_sceneUnloadedHandle;
     Core::DelegateHandle m_AnimationUpdateHandle;
-    ThreadPool<std::function<void()>>* m_UpdateThreadPool;
     uint32 m_objectSize{};
 	mutable std::mutex m_animatorMutex;
 	// K2: weak_ptr<Animator>(공유 소유 관찰) → Animator*(프레임-로컬 관찰).

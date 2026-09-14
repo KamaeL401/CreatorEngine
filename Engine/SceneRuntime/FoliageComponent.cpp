@@ -8,6 +8,7 @@
 #include "Interfaces/AssetAuthoringPort.h"
 #include "AuthoringParsedDocument.h"
 #include "SceneManager.h"
+#include "CpuRuntime.h"
 #include "RenderScene.h"
 #include "Terrain.h"
 #include "Scene.h"
@@ -332,34 +333,6 @@ void FoliageComponent::RemoveInstancesInBrush(TerrainComponent* terrain, const T
 	if (m_foliageInstances.size() != previousSize)
 		PublishRenderProxyDirty(ProxyDirty::Payload);
 }
-//helper
-std::vector<std::pair<size_t, size_t>> DivideRangeAuto(size_t count)
-{
-    std::vector<std::pair<size_t, size_t>> ranges;
-    if (count == 0)
-        return ranges;
-
-    unsigned int hwThreads = std::thread::hardware_concurrency();
-    if (hwThreads == 0) hwThreads = 4; // 안전 기본값 (미검출 시)
-
-    const size_t numSplits = hwThreads * 2 + 1;
-    ranges.reserve(numSplits);
-
-    const size_t chunk = (count + numSplits - 1) / numSplits; // ceil(count / numSplits)
-    size_t begin = 0;
-
-    for (size_t i = 0; i < numSplits; ++i)
-    {
-        size_t end = std::min(begin + chunk, count);
-        if (begin >= end)
-            break;
-        ranges.emplace_back(begin, end);
-        begin = end;
-    }
-
-    return ranges;
-}
-
 void FoliageComponent::UpdateFoliageCullingData(
     const std::optional<math::bounding_frustum>& cameraFrustum)
 {
@@ -407,21 +380,16 @@ void FoliageComponent::UpdateFoliageCullingData(
         }
     };
 
-    auto ranges = DivideRangeAuto(m_foliageInstances.size());
-
-    std::vector<std::future<void>> tasks;
-    tasks.reserve(ranges.size());
-
-    for (auto& [begin, end] : ranges)
-    {
-        tasks.emplace_back(std::async(std::launch::async, process_range, begin, end));
-    }
-
-    // 완료 대기
-    for (auto& f : tasks)
-    {
-        if (f.valid()) f.get();
-    }
+    // 범위를 통째로 넘긴다. 옛 경로는 hw*2+1개로 직접 잘라 구간마다
+    // std::async를 띄웠다 — 구간 수만큼 스레드 요청과 future 공유 상태가
+    // 힙에 생겼고, 잘린 모양은 부하와 무관하게 고정이었다.
+    //
+    // grain은 구간 크기가 아니라 하한이다. 인스턴스 하나당 하는 일(행렬
+    // 재구성 + AABB 변환 + 절두체 교차)에 비해 분할 기록이 묻힐 만큼만
+    // 잡아 두고, 실제로 몇 조각으로 자를지는 부하가 정하게 둔다.
+    static constexpr size_t kCullGrain = 256;
+    Engine::CpuRuntime().parallel_for(
+        m_foliageInstances.size(), kCullGrain, process_range);
 }
 
 

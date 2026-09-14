@@ -1,11 +1,11 @@
 #pragma once
+#include "CpuRuntime.h"
 #include "Object.h"
 #include "AssetBundle.h"
 #include "ReflectionYml.h"
 #include "AuthoringDocument.h"
 #include "AuthoringNodeView.h" // D3-a-5
 #include "ClassProperty.h"
-#include "WorkerPool.h"
 // Index만 필요한데 Entity.h 전체를 물지 않으려고 경량 헤더를 쓴다
 // (GameObjectIndex.h 상단 주석 참고). LoadIndexEntry/LoadIndexBatch가 이걸 쓴다.
 #include "GameObjectIndex.h"
@@ -91,7 +91,7 @@ public:
 	Scene* LoadScene(std::string_view name = "SampleScene");
 
 	void SaveSceneAsync(std::string_view name = "SampleScene");
-	std::future<Scene*> LoadSceneAsync(std::string_view name = "SampleScene");
+	flowpool::request<Scene*> LoadSceneAsync(std::string_view name = "SampleScene");
     void LoadSceneAsyncAndWaitCallback(std::string_view name = "SampleScene");
     void ActivateScene(Scene* sceneToActivate, bool isOldSceneDelete = true);
 	void BeforeAwakeSceneLoad();
@@ -201,7 +201,7 @@ public:
 	std::atomic_bool                    m_isInitialized{ false };
 	size_t 					            m_EditorSceneIndex{ 0 };
 
-    std::future<Scene*>                 m_loadingSceneFuture;
+    flowpool::request<Scene*>           m_loadingSceneRequest;
     InputActionManager*                 m_inputActionManager{ nullptr };
 private:
     // Edit→Play→Stop transaction. 위의 primitive들을 조립한다. Editor 정책(Undo)은

@@ -1,4 +1,5 @@
 #pragma once
+#include <flowpool/flowpool.hpp>
 #include "../RHICompletionRetireQueue.h"
 #include "../RHIPipelineState.h"
 #include "RenderFrameServices.h"
@@ -161,7 +162,7 @@ private:
 
     mutable std::mutex m_mutex;
     std::unordered_map<uint64_t, CacheEntry> m_cache;
-    std::unordered_map<uint64_t, std::shared_future<ComPtr<ID3D12PipelineState>>> m_pending;
+    std::unordered_map<uint64_t, flowpool::request<ComPtr<ID3D12PipelineState>>> m_pending;
     RHICompletionRetireQueue<ComPtr<ID3D12PipelineState>> m_retiredPipelines;
     ComPtr<ID3D12PipelineState> m_fallback;
     Stats m_stats;

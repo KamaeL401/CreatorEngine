@@ -318,8 +318,8 @@ void SceneManager::ManagerInitialize()
 {
     RegisterReflectManual(); // CT4: 명시 메타 파일럿 4타입 — def에서 빠진 몫
     ComponentFactorys->Initialize();
-	// 공용 작업자 풀. 소유는 층 1로 내렸고(WorkerPool.h) 수명만 여기서 잡는다.
-	WorkerPools->Startup();
+	// 작업자 풀을 여기서 세우지 않는다. Engine::CpuRuntime()/IoRuntime()이
+	// 프로세스 수명을 가지며 첫 사용에서 선다 — CpuRuntime.h 참조.
     m_inputActionManager = new InputActionManager();
     InputActionManagers = m_inputActionManager;
     InputActionManagers->LoadManager();
@@ -403,25 +403,25 @@ void SceneManager::Initialization()
 		m_isInitialized = true;
     }
 
-    if (m_loadingSceneFuture.valid() &&
-        m_loadingSceneFuture.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+    if (m_loadingSceneRequest.valid() &&
+        m_loadingSceneRequest.status() != flowpool::request_status::running)
     {
-        try
+        // 실패가 예외로 올라오지 않고 상태로 온다. 취소와 실패가 갈라지므로
+        // "내가 멈춘 것"과 "이유를 모르고 죽은 것"을 로그가 구분할 수 있다.
+        if (flowpool::request_status::complete == m_loadingSceneRequest.status())
         {
-            // .get() retrieves the result. It will re-throw any exception caught in the async task.
-            Scene* loadedScene = m_loadingSceneFuture.get();
-            if (loadedScene)
+            if (Scene* loadedScene = m_loadingSceneRequest.take())
             {
-                // The scene is loaded, now activate it on the main thread.
+                // 로드는 끝났고, 활성화는 메인 스레드 몫이다.
                 ActivateScene(loadedScene);
             }
         }
-        catch (const std::exception& e)
+        else if (flowpool::request_status::failed == m_loadingSceneRequest.status())
         {
             Debug->LogError("Failed to activate loaded scene.");
-            // Handle loading failure
         }
-        // The future is now invalid after .get(), so this block won't run again until a new scene is loaded.
+        // 비워 두면 다음 로드가 걸릴 때까지 이 블록이 다시 돌지 않는다.
+        m_loadingSceneRequest = {};
     }
 
     if (!m_activeScene) return;
@@ -541,7 +541,6 @@ void SceneManager::Decommissioning()
 
     Memory::SafeDelete(m_inputActionManager);
 
-    WorkerPools->Shutdown();
 
 	PlayModeEvent.Clear();
 	InputEvent.Clear();
@@ -945,9 +944,12 @@ void SceneManager::SaveSceneAsync(std::string_view name)
 {
 }
 
-std::future<Scene*> SceneManager::LoadSceneAsync(std::string_view name)
+flowpool::request<Scene*> SceneManager::LoadSceneAsync(std::string_view name)
 {
-    return std::async(std::launch::async, [this, scenePath = std::string(name)]() -> Scene* {
+    // 경로는 요청이 가진다 — 호출자의 문자열이 이 일보다 오래 사는지가
+    // 더는 질문이 아니다. 씬 파싱은 디스크에서 막히므로 I/O runtime이다.
+    return Engine::IoRuntime().submit(std::string(name),
+        [this](std::string& scenePath, flowpool::cancellation) -> Scene* {
         try
         {
             // This code runs in a background thread.
@@ -1057,7 +1059,8 @@ std::future<Scene*> SceneManager::LoadSceneAsync(std::string_view name)
 void SceneManager::LoadSceneAsyncAndWaitCallback(std::string_view name)
 {
     // std::launch::async ensures the task runs on a new thread immediately.
-    m_loadingSceneFuture = std::async(std::launch::async, [this, scenePath = std::string(name)]() -> Scene* {
+    m_loadingSceneRequest = Engine::IoRuntime().submit(std::string(name),
+        [this](std::string& scenePath, flowpool::cancellation) -> Scene* {
         try
         {
             // This code runs in a background thread.

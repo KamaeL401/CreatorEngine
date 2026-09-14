@@ -19,6 +19,7 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="CpuRuntime.h" />
     <ClInclude Include="BaseTypeDef.h" />
     <ClInclude Include="Benchmark.hpp" />
     <ClInclude Include="BitFlag.h" />
@@ -46,9 +47,6 @@
     <ClInclude Include="Core.Property.h" />
     <ClInclude Include="Core.Runtime.h" />
     <ClInclude Include="Core.Thread.h" />
-    <ClInclude Include="Core.Thread.hpp" />
-    <ClInclude Include="Core.ThreadPool.h" />
-    <ClInclude Include="WorkerPool.h" />
     <ClInclude Include="CoreWindow.h" />
     <ClInclude Include="WindowDesc.h" />
     <ClInclude Include="CoroutineHelper.h" />
@@ -91,6 +89,14 @@
       <ClInclude Include="EngineResourceCensus.h" />
 </ItemGroup>
   <ItemGroup>
+    <!-- ThirdParty/FlowPool은 MSBuild 프로젝트를 들고 오지 않는다. 헤더 둘과 이 .cpp
+         하나가 전부라 소비하는 프로젝트가 직접 컴파일한다(fastgltf와 같은 방식).
+         실행 백엔드 oneTBB는 vcpkg의 tbb가 include/lib/dll을 배선한다.
+         층 1에 두는 이유는 WorkerPool이 여기 있던 이유와 같다 — 프레임 경로(층 4)와
+         자산 시스템(층 3)이 둘 다 여는데, 위 계층에 두면 아래가 위를 열게 된다.
+         판본과 계약은 ThirdParty/FlowPool/PROVENANCE.md -->
+    <ClCompile Include="..\..\ThirdParty\FlowPool\src\runtime.cpp" />
+    <ClCompile Include="CpuRuntime.cpp" />
     <ClCompile Include="AuthoringRymlErrorPolicy.cpp" />
     <ClCompile Include="AuthoringScalarConvert.cpp" />
     <ClCompile Include="AuthoringParsedDocument.cpp" />

@@ -48,6 +48,18 @@ Dynamic_CPP/Assets/Materials/**/*.asset  text eol=lf
 #   맞물려 **체크아웃마다 CRLF로 되돌아갔다**(D3-b-1 후속으로 발견).
 Dynamic_CPP/ProjectSetting/*.asset       text eol=lf
 
+###############################################################################
+# vendored 서드파티 — 바이트 그대로 (FlowPool)
+#
+# ThirdParty/FlowPool/PROVENANCE.md 가 업스트림 리비전과 파일별 SHA-256 을 적고
+# "byte for byte" 라고 주장한다. `* text=auto` 가 걸리면 인덱스는 LF, 체크아웃은
+# core.autocrlf 에 따라 CRLF 가 되어 그 해시가 Windows 작업 트리에서 맞지 않는다.
+# 검증할 수 없는 provenance 는 provenance 가 아니므로 정규화를 끈다.
+#
+# 업스트림 저장소도 같은 이유로 `* -text` 를 쓴다.
+###############################################################################
+ThirdParty/FlowPool/**  -text
+
 
 ###############################################################################
 # Set default behavior for command prompt diff.

@@ -850,8 +850,13 @@ size_t Scene::CountHierarchyStoreMismatches() const
 
 void Scene::DrainAIUpdate()
 {
-	if (m_AIFuture.valid())
-		m_AIFuture.get();
+	// 취소하지 않고 기다린다. AI 갱신은 프레임 안에서 완결하는 계산이라 중간에
+	// 끊으면 상태가 반쯤 갱신된 채 남는다 — drain의 뜻 그대로 비우기만 한다.
+	if (m_AITick.valid())
+	{
+		m_AITick.wait();
+		m_AITick = {};
+	}
 }
 
 void Scene::UnlinkFromParentChildren(Entity::Index index)
@@ -2556,9 +2561,9 @@ void Scene::DrainPendingLifecycle()
 
 void Scene::FixedUpdate(float deltaSecond)
 {
-    if (m_AIFuture.valid() && m_AIFuture.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+    if (m_AITick.valid() && m_AITick.status() != flowpool::request_status::running)
     {
-        m_AIFuture.get();
+        m_AITick = {};
     }
     PROFILE_CPU_BEGIN("AllUpdateWorldMatrix");
 	AllUpdateWorldMatrix(TransformSyncPoint::FixedUpdate);
@@ -2775,14 +2780,24 @@ void Scene::EndFramePass()
     DestroyEntities();
     PROFILE_CPU_END();
     //여기서 병렬처리
-    if(!m_AIFuture.valid())
+    // 등록된 AI가 없으면 아무것도 내지 않는다. 전에는 에이전트가 0개여도 매
+    // 프레임 요청을 하나씩 냈고, 그 빈 요청이 이 씬에서 프레임당 0.24ms였다
+    // (같은 바이너리에서 이 경로만 끄고 재서 확인했다 — 0.70ms 대 0.46ms).
+    //
+    // 빈 작업을 제출하지 않는 것은 어느 실행 계층에서도 옳다. 다만 이것이
+    // 가리는 사실이 하나 있다: 같은 빈 본문이 std::async에서는 0.05ms였고
+    // arena 요청에서는 0.24ms였다. submit 자체는 26us로 쟀으므로 그 차이는
+    // 아직 설명되지 않았고, 에이전트가 실제로 있는 씬에서는 다시 나타난다.
+    if(!m_AITick.valid() && 0 != AIManagers->GetRegisteredAIComponentCount())
     {
         float deltaSecond = Time->GetElapsedSeconds();
 		if (CameraComponent* camera = m_cameraSystem.GetPrimaryCamera())
 		{
 			const auto cameraFrustum = camera->TryGetFrustum();
-			m_AIFuture = std::async(std::launch::async,
-				[deltaSecond, cameraFrustum]
+			// AI 갱신은 게임 스레드를 벗어나지만 디스크에서 막히지 않는다 —
+			// 계산이므로 프레임 arena다.
+			m_AITick = Engine::CpuRuntime().submit(
+				[deltaSecond, cameraFrustum](flowpool::cancellation)
 				{
 					AIManagers->InternalAIUpdate(deltaSecond, cameraFrustum);
 				});

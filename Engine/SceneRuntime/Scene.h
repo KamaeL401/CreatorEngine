@@ -1,4 +1,5 @@
 #pragma once
+#include "CpuRuntime.h"
 #include "LightProperty.h"
 #include "GameObjectType.h"
 #include "GameObjectIndex.h"
@@ -314,7 +315,7 @@ public:
 	// Entity의 단독 소유자. 외부에는 프레임 경계를 넘지 않는 raw pointer 또는
 	// EntityHandle만 노출한다. DDOL 이송은 unique_ptr 자체를 Scene 간 이동한다.
 	std::vector<std::unique_ptr<Entity>> m_Entities;
-	std::future<void> m_AIFuture;
+	flowpool::request<void> m_AITick;
 
 	Entity* AddEntity(std::unique_ptr<Entity> entity);
 	Entity* CreateEntity(std::string_view name, GameObjectType type = GameObjectType::Empty, Entity::Index parentIndex = -1);
@@ -425,8 +426,9 @@ private:
     //
     // EntityHandle::sceneId에 실려 "이 슬롯이 어느 씬 것인가"를 구분하는 값.
     // 생성자에서 딱 한 번 NextSceneId()로 받고 이후 절대 바뀌지 않는다 — Scene은
-    // std::future(m_AIFuture) 멤버 때문에 복사가 불가능하고 사용자 선언 소멸자가
-    // 암묵 이동도 막는 타입이라, 한 번 배정된 값이 다른 인스턴스와 섞일 길이 없다.
+    // flowpool::request(m_AITick) 멤버가 이동 전용이라 복사가 불가능하고, 사용자
+    // 선언 소멸자가 암묵 이동도 막는 타입이라, 한 번 배정된 값이 다른 인스턴스와
+    // 섞일 길이 없다.
     // (한때 std::mutex 멤버도 이 논거였으나 잠금으로 쓰인 적이 없어 걷어냈다.)
     //
     // reflect()에 올리지 않는다 — 프로세스 실행마다 새로 매기는 런타임 전용
