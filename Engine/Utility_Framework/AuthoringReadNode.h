@@ -147,6 +147,10 @@ namespace Authoring
 			return ryml::emitrs_yaml<std::string>(subtree, subtree.root_id());
 		}
 
+		// 인덱스 접근은 O(index)다 — ryml의 자식은 연결 리스트이고 child(id,
+		// index)가 앞에서부터 걷는다. 시퀀스를 처음부터 끝까지 볼 생각이면
+		// 이것을 반복해 부르지 말고 범위 for를 쓸 것. 그쪽은 형제 링크를
+		// 따라가므로 한 걸음이 O(1)이다.
 		[[nodiscard]] ReadNode At(std::size_t index) const
 		{
 			if (Kind::Value != m_kind || !static_cast<bool>(*this)
@@ -155,26 +159,33 @@ namespace Authoring
 			return FromRyml(*m_tree, m_tree->child(m_id, index));
 		}
 
+		// 형제 링크를 따라간다. 인덱스로 돌면 걸음마다 앞에서부터 다시 걸어
+		// 한 바퀴가 O(n^2)이 된다 — 원소 65,536개짜리 시퀀스 하나를 도는 데
+		// 4분이 들었고, 같은 문서를 통째로 파싱하는 데는 232ms가 들었다.
 		class Iterator
 		{
 		public:
-			Iterator(const ReadNode* owner, std::size_t index) noexcept
-				: m_owner(owner), m_index(index) {}
+			Iterator(const ryml::Tree* tree, ryml::id_type id) noexcept
+				: m_tree(tree), m_id(id) {}
 
-			[[nodiscard]] ReadNode operator*() const { return m_owner->At(m_index); }
-			Iterator& operator++() noexcept { ++m_index; return *this; }
+			[[nodiscard]] ReadNode operator*() const { return FromRyml(*m_tree, m_id); }
+			Iterator& operator++() noexcept
+			{
+				m_id = m_tree->next_sibling(m_id);
+				return *this;
+			}
 			[[nodiscard]] bool operator!=(const Iterator& other) const noexcept
 			{
-				return m_index != other.m_index;
+				return m_id != other.m_id;
 			}
 
 		private:
-			const ReadNode* m_owner;
-			std::size_t m_index;
+			const ryml::Tree* m_tree;
+			ryml::id_type m_id;
 		};
 
-		[[nodiscard]] Iterator begin() const { return Iterator{ this, 0u }; }
-		[[nodiscard]] Iterator end() const { return Iterator{ this, Size() }; }
+		[[nodiscard]] Iterator begin() const { return Iterator{ m_tree, FirstChildId() }; }
+		[[nodiscard]] Iterator end() const { return Iterator{ m_tree, ryml::NONE }; }
 
 		[[nodiscard]] class MapRange Map() const;
 
@@ -193,6 +204,14 @@ namespace Authoring
 			key.m_tree = value.m_tree;
 			key.m_id = value.m_id;
 			return key;
+		}
+
+		// 반복자의 시작점. 셀 수 없는 노드(빈 노드, key 뷰)에서는 NONE이라
+		// begin() == end() 가 되어 빈 범위가 된다.
+		[[nodiscard]] ryml::id_type FirstChildId() const noexcept
+		{
+			if (Kind::Value != m_kind || !static_cast<bool>(*this)) return ryml::NONE;
+			return m_tree->first_child(m_id);
 		}
 
 		[[noreturn]] static void ThrowConversionFailure()
@@ -214,26 +233,31 @@ namespace Authoring
 		ReadNode value;
 	};
 
+	// 시퀀스 반복자와 같은 이유로 형제 링크를 따라간다.
 	class MapIterator
 	{
 	public:
-		MapIterator(const ReadNode* owner, std::size_t index) noexcept
-			: m_owner(owner), m_index(index) {}
+		MapIterator(const ryml::Tree* tree, ryml::id_type id) noexcept
+			: m_tree(tree), m_id(id) {}
 
 		[[nodiscard]] MapEntry operator*() const
 		{
-			const ReadNode value = m_owner->At(m_index);
+			const ReadNode value = ReadNode::FromRyml(*m_tree, m_id);
 			return MapEntry{ ReadNode::MakeKeyView(value), value };
 		}
-		MapIterator& operator++() noexcept { ++m_index; return *this; }
+		MapIterator& operator++() noexcept
+		{
+			m_id = m_tree->next_sibling(m_id);
+			return *this;
+		}
 		[[nodiscard]] bool operator!=(const MapIterator& other) const noexcept
 		{
-			return m_index != other.m_index;
+			return m_id != other.m_id;
 		}
 
 	private:
-		const ReadNode* m_owner;
-		std::size_t m_index;
+		const ryml::Tree* m_tree;
+		ryml::id_type m_id;
 	};
 
 	class MapRange
@@ -243,8 +267,11 @@ namespace Authoring
 		// range 끝까지 유지한다. Tree 소유 수명은 호출자가 별도로 지켜야 한다.
 		explicit MapRange(ReadNode node) noexcept : m_node(std::move(node)) {}
 
-		[[nodiscard]] MapIterator begin() const { return { &m_node, 0u }; }
-		[[nodiscard]] MapIterator end() const { return { &m_node, m_node.Size() }; }
+		[[nodiscard]] MapIterator begin() const
+		{
+			return { m_node.m_tree, m_node.FirstChildId() };
+		}
+		[[nodiscard]] MapIterator end() const { return { m_node.m_tree, ryml::NONE }; }
 
 	private:
 		ReadNode m_node;

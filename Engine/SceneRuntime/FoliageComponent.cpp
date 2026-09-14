@@ -149,13 +149,30 @@ void FoliageComponent::LoadFoliageAsset(FileGuid assetGuid)
         AddFoliageType(type);
     }
 
+    // 자산의 인스턴스는 그대로 싣는다. AddFoliageInstance를 쓰지 않는 이유가
+    // 둘이다.
+    //
+    // 첫째, 비용이다. 그쪽은 삽입할 때마다 이미 실린 전체를 훑어 같은 자리를
+    // 찾는데, 로드는 그것을 원소 수만큼 부른다. 재 보면 8,192개 1.6초,
+    // 16,384개 9.9초, 32,768개 65초다 — 원소 4배에 시간 40배로, 이차식인 데다
+    // 벡터가 캐시를 벗어나면서 그보다 가파르다. 65,536개면 7분쯤이고 그것이
+    // 씬 로드가 끝나지 않던 이유였다.
+    //
+    // 둘째, 그 검사가 여기 것이 아니다. "같은 자리에 두 번 심지 않는다"는
+    // 저작 경로(AddInstanceFromTerrain)가 지키는 불변식이고, 자산은 저장될 때
+    // 이미 그것을 통과한 결과다. 로드에서 다시 걸면 의도적으로 겹쳐 둔
+    // 인스턴스가 조용히 사라진다 — 파일이 적은 대로 싣는 편이 맞다.
     for (const Authoring::ReadNode instanceNode :
         assetNode["FoliageAsset"]["Instances"])
     {
         FoliageInstance instance;
         Meta::Deserialize(&instance, instanceNode);
-        AddFoliageInstance(instance);
+        instance.RebuildWorldMatrix();
+        m_foliageInstances.push_back(std::move(instance));
     }
+
+    // 한 번만 알린다. 옛 경로는 인스턴스마다 알렸다.
+    PublishRenderProxyDirty(ProxyDirty::Payload);
 	std::cout << "Foliage asset loaded successfully: " << assetPath << std::endl;
 }
 
@@ -228,6 +245,10 @@ void FoliageComponent::RemoveFoliageType(uint32 typeID)
 	}
 }
 
+// 저작 경로의 삽입이다 — 지형에 하나씩 심을 때 같은 자리에 겹치지 않게 한다.
+// 그 검사는 이미 실린 전체를 훑으므로 호출 하나가 O(n)이다. 원소가 많은
+// 경로에서 이것을 반복해 부르지 말 것: 자산 로드가 그렇게 하다가 65,536개에서
+// 7분을 쓰고 있었다(LoadFoliageAsset 주석 참조).
 void FoliageComponent::AddFoliageInstance(const FoliageInstance& instance)
 {
     auto found = std::ranges::find_if(m_foliageInstances,
