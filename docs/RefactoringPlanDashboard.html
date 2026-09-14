@@ -1051,7 +1051,7 @@
 <!-- ===== PHASE 13 ===== -->
 <section class="phase" id="phase-13">
   <h2 class="sec"><span class="no">PHASE 13</span>애니메이션 스케줄러 · LOD · CPU 버짓 <span class="phase-pct" data-phase-pct="13"></span></h2>
-  <div class="phase-meta">예상 공수: 32.5일 (S8 바이트코드 VM 7일 포함 · 제외 시 25.5일) · 선행 조건: 없음(S0·S1 즉시 착수 가능) · 설계 문서: AnimationSchedulerPlan.md (2026-08-19 개정) · 주의: S2′부터 AnimationJob.cpp 대개편 — 동시 세션과 파일 충돌 회피</div>
+  <div class="phase-meta">예상 공수: 29일 (S8 바이트코드 VM 7일 포함 · 제외 시 <b>22일</b> — 8-19 개정 25.5일 대비 −3.5일) · 선행 조건: 없음(S0·S1 즉시 착수 가능) · 설계 문서: AnimationSchedulerPlan.md (2026-08-19 개정 · <b>2026-09-14 §1·§3 재정찰</b>) · 주의: S2′부터 AnimationJob.cpp 대개편 — 동시 세션과 파일 충돌 회피</div>
   <div class="phase-goal"><b>목표:</b> 평가 엔진을 <b>3세대로 올리고</b>(포즈=값 → 태스크 레시피 기록 → 도달성 실행) 그 위에 배분 장치를 얹는다.
   significance(거리·화면·가시성)로 <b>레시피 강등 등급 L0~L7</b>을 정하고, 태스크별 비용 EMA로 프레임당 CPU 버짓에 맞춘다.
   시간·progress·키프레임 이벤트는 강등과 무관하게 항상 전진(게임플레이 무손상).
@@ -1062,7 +1062,8 @@
   그래서 ABA의 <b>틱 레이트 강등은 폐기가 아니라 사다리의 L6·L7로 흡수</b>되고, 그 위에 L1~L5(IK·애디티브·레이어·크로스페이드·본 프리픽스)가 새로 열린다.
   <br><br>
   <b>★ 우리 고유 조건 — 하이브리드의 청구서:</b> 저작 계층은 유니티 노선(뼈 = GameObject, <code>BoneComponent</code>), 렌더 계층은 언리얼 노선(리테인드 프록시).
-  지금은 <b>양쪽 청구서를 동시에</b> 내고 있다 — 전 뼈 Transform 갱신(<b>Bone 노드 744개 × 프레임당 3회 순회</b>)과 512행렬 프록시 스냅샷(본 30개짜리도 32KB 상시 복사).
+  지금은 <b>양쪽 청구서를 동시에</b> 내고 있다 — 전 뼈 Transform 갱신과 512행렬 프록시 스냅샷(본 30개짜리도 32KB).
+  <b>(9-14 정정)</b> 게임 스레드 쪽 청구서는 X0~X8이 일부 깎았다 — 뼈 쓰기는 <code>Scene::PublishAnimatorPoseImpl</code>의 바인딩 루프 한 곳으로 모이고 값 비교 dedup이 붙었으며, 팔레트 사본은 포즈가 바뀐 프레임에만 만들어진다. 그래도 <b>움직이는 캐릭터는 전 뼈가 매 프레임 쓰이고 GPU 업로드는 512 고정</b>이라 두 청구서 자체는 그대로다.
   S3.6(관측 본 물질화)이 전자를, S3.5(팔레트 아레나)가 후자를 지운다. 유니티는 같은 문제를 <b>옵트인 탈출구</b>(Optimize Game Objects · StringToHash · culling mode)로 풀었고 그래서 "알면 빠르고 모르면 느린" 시스템이 됐다 — 이 설계의 최적화는 전부 <b>기본 동작</b>이다.
   <br><br>
   <b>★ 착수 근거(2026-08-11 실측 · 8-19 재확인):</b> 본 계산이 <code>std::map&lt;string, NodeAnimation&gt;</code> 문자열 탐색(본당 2회) + 키프레임 선형 스캔 위에서 돌고,
@@ -1071,17 +1072,27 @@
   워커 스레드에서 C# 키프레임 이벤트 직발화(ClrHost.h:134 자인).
   LOD·버짓 개념 0 — <code>Mesh::SelectLOD</code>·<code>Camera::CalculateLODDistance</code>는 구현만 있고 호출자 0.
   <b>8-19 재확인: S0 미착수 — R3만 K2 리팩터의 부수 효과로 해소됐고 R1·R2·R4·R5·R6은 전부 살아 있다.</b>
-  상세: <a href="plans/AnimationSchedulerPlan.md">AnimationSchedulerPlan.md</a> §1.</div>
+  <br><br>
+  <b>★ 9-14 재정찰 — 위 착수 근거의 절반은 다른 페이즈가 이미 지웠다(설계 문서 §1.0):</b>
+  공유 애셋 <code>Skeleton</code>·<code>Bone</code>·<code>Animation</code>이 <b>클래스째 소멸</b>하고 불변 typed generation(<code>assets::ModelAssetGeneration</code>)으로 바뀌면서 <b>R1·R2가 구조적으로 발생 불가</b>가 됐고(PHASE 3.75 MBC8~11),
+  재귀 틱 373줄이 폐기되어 본 순회는 평탄 단일 루프·채널 조회는 본 인덱스가 됐고(I6-B4b — E1 절반·E7),
+  전용 8스레드 풀이 은퇴해 범위 분할이 이미 O(워커 수)이며(FlowPool 채택 — E9, S6 축소),
+  키프레임 이벤트는 <code>ClrHost</code> 큐에 적재 후 메인 스레드에서 일괄 발화한다(R6).
+  <b>남은 것은 R5 하나</b>(그리고 그것은 "괄호"가 아니다 — <code>!(size&gt;=2)</code>로 고치면 <code>StateVec[1]</code> OOB다),
+  E2 키 커서 · E3 분해 블렌드 · E4·E5 프레임당 할당 · E6 512 고정(<b>GPU 업로드는 여전히 <code>MAX_BONES</code></b>) · E10 파라미터 문자열+뮤텍스 · 계층 기형이다.
+  <code>Mesh::SelectLOD</code>·<code>Camera::CalculateLODDistance</code>는 배선이 아니라 <b>삭제</b>됐으므로 S4가 거리 산출을 새로 만든다.
+  <b>세대 판정은 그대로 1세대다</b> — 재귀가 걷힌 것은 상수 인자 개선이고 포즈=값·평가 스킵은 여전히 0이다.
+  상세: <a href="plans/AnimationSchedulerPlan.md">AnimationSchedulerPlan.md</a> §1.0.</div>
   <div class="task-wrap"><table class="tasks" data-phase="13"><!-- JS 생성 --></table></div>
   <div class="verify">
     <div class="vt">페이즈 완료 기준 (AnimationSchedulerPlan.md §4)</div>
     <ul>
-      <li>공유 애셋(Skeleton·Animation·Bone) 런타임 쓰기 0 · 같은 모델 100체 씬에서 크래시·포즈 오염 없음 · 이벤트는 메인 스레드에서만, 유실·중복 없이</li>
-      <li>비용이 (평가 인스턴스 × 실제 본 수 × 실행된 태스크)에 비례 — 핫 패스 문자열 조회 0 · 프레임당 힙 할당 0 · 행렬 분해 블렌드 0 · <b>512 고정 배열 잔존 0</b></li>
-      <li><b>불필요한 일을 하지 않음</b> — 비활성 상태머신 가지의 포즈 계산 0회 · 비관측 뼈의 Transform 기록 0회 (둘 다 계측으로 판정)</li>
+      <li>공유 애셋 런타임 쓰기 0 <b>(9-14: 정본이 불변 typed generation이 되어 이미 충족 — 판정은 "인스턴스 슬롯 밖 쓰기 0"으로 읽는다)</b> · 같은 모델 100체 씬에서 크래시·포즈 오염 없음 · 이벤트는 메인 스레드에서만, 유실·중복 없이</li>
+      <li>비용이 (평가 인스턴스 × 실제 본 수 × 실행된 태스크)에 비례 — 핫 패스 문자열 조회 0(<b>9-14: 본 채널 조회는 이미 인덱스 — 남은 문자열은 배속 파라미터 경로다</b>) · 프레임당 힙 할당 0 · 행렬 분해 블렌드 0 · <b>512 고정 배열 잔존 0 — 컴포넌트 인라인 배열만이 아니라 GPU 업로드까지</b>(<code>EnhancedSceneRenderer.cpp:2814</code>의 <code>boneCount = MAX_BONES</code>가 살아 있으면 미충족)</li>
+      <li><b>불필요한 일을 하지 않음</b> — 비활성 상태머신 가지의 포즈 계산 0회 · 비관측 뼈의 Transform 기록 0회 (둘 다 계측으로 판정). <b>9-14 판정 주의:</b> <code>PublishAnimatorPoseImpl</code>에 이미 값 비교 dedup이 있어 <b>정지한 캐릭터는 S3.6 없이도 기록이 0</b>이다 — 반드시 <b>움직이는 캐릭터</b>에서 재야 구별된다</li>
       <li>100체 씬에서 버짓 상한 초과 프레임 1% 미만 · 화면 밖 캐릭터 비용 ≈ 0 · 버짓 변경이 등급 분포에 단조 반영 · <b>예측 비용 대 실측 오차 15% 이내</b></li>
       <li>HUD에서 인스턴스별 강등 등급·비용·사유 관측 + 태스크 스냅샷으로 "무엇이 실행되고 무엇이 건너뛰어졌는가"가 기록으로 확인 · 검증 씬 회귀 세트 편입</li>
-      <li><b>저작 무손상</b> — 에디터 프리뷰는 항상 L0 · 뼈 부착물(무기·이펙트)의 월드 위치가 개편 전후로 동일(왕복 검사)</li>
+      <li><b>저작 무손상</b> — 에디터 프리뷰는 항상 L0 · 뼈 부착물(무기·이펙트)의 월드 위치가 개편 전후로 동일(왕복 검사). <b>9-14:</b> 포즈 산술은 animtick 골든 digest(<code>8042DC1C</code>)가 이미 비트로 잠근다 — 새로 세울 것은 <b>부착물 왕복 검사</b>뿐이다. 단 그 골든은 <code>nextClipIndex = -1</code> 단일 클립 경로라 블렌드 커널 교체는 건드리지 않고, <b>포즈 표현·합성 순서나 키 구간 선택 규칙을 바꾸면 갱신이 정상</b>이다</li>
     </ul>
   </div>
 </section>
@@ -2130,47 +2141,49 @@ const TASKS = [
     note: "완료(2026-08-24, E7-a/b/c 3커밋) — <b>Engine\\ 5 · Editor\\ 6 프로젝트 물리 재배치 + sln 가상 폴더 + CreatorEditor 개명</b>(구 Academy_4Q — 이름 3중 분열 해소). ★ 5-5가 실측한 '경로 없는 include 약 1,000곳' 함정의 실체: bare include는 vcxproj /I 갱신이 전부 흡수하고, 프로젝트 간 상대 include 55건도 같은 그룹 이웃이면 그대로 산다 — 실제 소스 재작성은 그룹 경계를 넘는 <b>5건</b>뿐이었다. ★ 새 함정 둘: sln 폴더에 중첩된 프로젝트는 MSBuild 타깃이 '폴더\\이름'이 된다(CI $targets·build.ps1 갱신, 이후 수동 빌드는 /t:Editor\\CreatorEditor 형식) · Directory.Build.props 시점에 $(ProjectName)은 미정의라 $(MSBuildProjectName)을 써야 한다(전 lib obj가 한 솥에 섞일 뻔). 함께 산출물 규약화(Build\\Obj·Build\\Lib 격리, exe는 EngineOutDir 단일 진실로 위치 불변 — 게이트 32파일 무변경)와 filters 정리(빈 필터 24 제거·정렬). 검증: 빌드 5레그·래칫 0/0·회귀 세트·dx12 스위트 기준선 일치. 잔여였던 재명명 중 ScriptBinder→SceneRuntime은 E7-e로 완료(2026-08-24, GUID 불변·검사기 키·게이트 10파일·CI 스윕 — 그 과정에서 부재 단정이 빈 집합 위에서 돌던 게이트 2건 추가 적발·정정), 재명명 잔여는 RenderEngine→RenderCore 하나다(즉시 가능). ★ 다만 E7 잔여는 개명만이 아니다 — 엔진코어↔호스트셸 분리(축 B, Player thin exe + 엔진 DLL)가 선행 조건 대기로 남아 있다. 판단 자료: docs/analysis/PlayerModuleBoundaryAnalysis.md(2026-08-26 · 2026-09-06 재정찰 §10). 착수 순서 Step 0~4 진척 0이다 — BuildProvenance 심볼 0건 · GameBuilderSystem.cpp:121의 -BuildNative 무조건 전달 · dllexport 관례 0건이라 오늘도 매 게임 빌드가 네이티브를 재컴파일한다. 착수 조건 셋 중 ③ 수학 이주는 거의 닫혔고, ① provenance는 비용이 하향됐다 — package-manifest.json이 이미 schemaVersion 2로 git commit/dirty·digest·sha256 배관을 갖고 있어 바이너리 축(ABI·컴파일러·IDL·exe sha256)과 --provenance 질의만 얹으면 된다. ② 헤더 인라인 Meyers 지뢰는 2곳이 아니라 3곳이다(ScreenSizedRegistry·ScreenResizeBus·ProgressSink). DLL 없이 Step 1~2만으로 원래 목표(매 빌드 네이티브 재컴파일 제거)가 달성되므로 순서를 뒤집지 말 것." },
 
   // ---------- PHASE 13: 애니메이션 스케줄러 · LOD · CPU 버짓 ----------
-  { phase: 13, id: "13-0", title: "S0 — 결함 지혈 (R1·R2·R4·R5·R6)",
-    detail: "curKey 죽은 캐시 삭제(공유 쓰기 레이스) · UpdateBlendBone의 operator[] 애셋 오염+OOB를 find+스킵으로(AnimationJob.cpp:396,651) · CurrentKeyIndex -1 클램프 · CheckTransition 우선순위 버그 괄호(AnimationController.cpp:60) · 간이 이벤트 큐(워커 수집 → join 후 메인 스레드 발화). Bone 트랜스폼 쓰기는 소비자 grep 후 제거 또는 S3′ 이관 명시(최종 소멸은 S3.6).",
-    refs: "AnimationSchedulerPlan §1.2·§3 S0", priority: "P0", days: 1.5, status: "todo",
-    note: "★ 8-19 재확인: R3만 K2 리팩터로 해소, 나머지 5종은 전부 살아 있다. R2는 워커에서 공유 map 삽입 + 빈 벡터 인덱싱 = 미정의 동작이라 이 페이즈 최우선." },
+  { phase: 13, id: "13-0", title: "S0 — 결함 지혈 (남은 것은 R5 하나)",
+    detail: "<b>R5 하나만 남았다</b>(R1·R2·R4·R6은 다른 페이즈 부수 효과로 해소 — 설계 문서 §1.0). <code>AnimationController.cpp:59</code>의 죽은 기본 상태 확정 분기를 <b>조건과 본문째 다시 쓴다</b> · 호출자 0으로 남은 <code>CurrentKeyIndex</code>(<code>AnimationJob.cpp:25</code> — <code>keys.size()-1</code> 부호 없는 언더플로) 삭제. 판정: 기본 상태 분기가 실제로 돌고 <code>StateVec.size() &lt; 2</code>에서 OOB 없음 · 죽은 CurrentKeyIndex grep 0.",
+    refs: "AnimationSchedulerPlan §1.0·§3 S0", priority: "P0", days: 0.5, status: "todo",
+    note: "★ 9-14 재정찰: <b>R5는 \"괄호\"가 아니다.</b> <code>!(StateVec.size() &gt;= 2)</code>로 고치면 조건이 size&lt;2에서 참이 되고 바로 아래에서 <code>StateVec[1]</code>을 읽어 빈 컨트롤러에서 OOB다 — 이 분기가 원래 무엇을 의도했는지(기본 상태 선택 규칙) 먼저 정해야 한다. ★ 함께 무효화된 것: 8-19가 \"이 페이즈 최우선\"으로 꼽은 R2는 공유 애셋 std::map 자체가 사라져 소멸했고, R1도 정본이 불변 typed generation이 되어 발생 불가가 됐다(S3′ 없이 성립). 옛 근거 줄번호 396·398·400·449·651은 현재 파일에서 다른 코드를 가리킨다." },
   { phase: 13, id: "13-1", title: "S1 — 계측 기선",
-    detail: "PROFILE_CPU_SCOPE 단계 계측 + 인스턴스별 QPC. 캐릭터 10/50/100체 비용 곡선 실측 → 버짓 기본값 근거. 검증 씬 신설.",
-    refs: "AnimationSchedulerPlan §3 S1", priority: "P0", days: 1, status: "todo",
-    note: "★ 반드시 Release 바이너리로 — Debug는 25배 느리고 규모별 개선 방향까지 뒤집는다." },
+    detail: "단계 총량은 이미 잰다(<code>SceneManager.cpp:467</code> — <code>PROFILE_CPU_BEGIN(\"InternalAnimationUpdateEvent\")</code>). <b>남은 것은 <code>AnimationJob::Update</code> 내부 세분</b>(직렬 준비 · 병렬 구간 · barrier 뒤 커밋) <b>+ 인스턴스별 QPC</b>. 캐릭터 10/50/100체 비용 곡선 실측 → 버짓 기본값 근거. 검증 씬 신설.",
+    refs: "AnimationSchedulerPlan §1.0·§3 S1", priority: "P0", days: 1, status: "todo",
+    note: "★ 반드시 Release 바이너리로 — Debug는 25배 느리고 규모별 개선 방향까지 뒤집는다. ★ 9-14 재정찰: <b>이제 이것이 가장 먼저다.</b> S0이 0.5일로 줄었고 S2′에 남은 항목이 전부 처리량(키 커서·분해 블렌드·프레임당 할당)이라, 기선이 없으면 개선을 판정할 수단이 없다. 곡선 수치는 설계 문서 §1.0에 기입한다." },
   { phase: 13, id: "13-2", title: "S2′ — 데이터 정지 작업 + Pose 값 타입",
-    detail: "★ Pose(SoA TRS) 타입 신설 + 블렌드 커널 4종(Blend/BlendMasked/MakeAdditive+ApplyAdditive/ToSkinningMatrices) — 행렬 분해 블렌드 은퇴이자 S3.5 레시피의 전제. 비균등 스케일도 여기서 풀린다. 채널 테이블 베이크(본 인덱스→채널, 캐시 키는 Skeleton::m_serial) · 본 마스크를 BoneRegion 7분할 → 이름 기반 dense per-bone weight로 교체 · 부모 선행 정렬 + m_bones 평탄 순회(재귀 은퇴) · 키 커서: 이진 탐색 + 인스턴스 캐시 · 매 프레임 힙 할당 제거 · 배속 파라미터 핸들화. 판정: 핫 패스 문자열 조회 0 · 프레임당 할당 0 · 행렬 분해 블렌드 0.",
-    refs: "AnimationSchedulerPlan §1.3 E1~E5·E10 · §2.2①② · §3 S2′", priority: "P0", days: 4, status: "todo",
-    note: "★ AnimationJob.cpp 대개편 시작 — 착수 직전 HEAD 재대조." },
+    detail: "★ Pose(SoA TRS) 타입 신설 + 블렌드 커널 4종(Blend/BlendMasked/MakeAdditive+ApplyAdditive/ToSkinningMatrices) — 행렬 분해 블렌드(<code>BlendPose</code>, AnimationJob.cpp:282) 은퇴이자 S3.5 레시피의 전제. 비균등 스케일도 여기서 풀린다(현재 <code>SampleUniformScale</code> 한 축). 채널 테이블 베이크(본 인덱스→채널, <b>캐시 키는 generation</b> — <code>Skeleton::m_serial</code>은 소멸했다): 지금은 <code>BuildTrackTable</code>이 프레임·애니메이터·클립마다 재구축된다 · 본 마스크를 BoneRegion 7분할 → 이름 기반 dense per-bone weight로 교체(<code>UpdateLayer:431</code>이 아직 7분할) · 키 커서: 이진 탐색 + 인스턴스 캐시(본당 T/R/S 3회 선형 스캔 소멸) · 매 프레임 힙 할당 제거(트랙표 2벌 · globals 버퍼 · 레이어 채널표) · 배속 파라미터 핸들화. 판정: 핫 패스 문자열 조회 0 · 프레임당 할당 0 · 행렬 분해 블렌드 0.",
+    refs: "AnimationSchedulerPlan §1.0 E1~E5·E10 · §2.2①② · §3 S2′", priority: "P0", days: 3, status: "todo",
+    note: "★ AnimationJob.cpp 대개편 시작 — 착수 직전 HEAD 재대조. ★ 9-14 재정찰로 4일 → 3일: <b>부모 선행 정렬과 평탄 순회는 이미 끝났다</b>(I6-B4b가 재귀 3종+calculAni 373줄을 걷었고, typed 스켈레톤의 게시 계약이 parent&lt;index다). 문자열 map 조회도 본 인덱스로 바뀌었으므로 E1에 남은 것은 <b>베이크(캐시)뿐</b>이다." },
   { phase: 13, id: "13-3", title: "S3′ — AnimInstance 분리 (시스템 소유)",
-    detail: "핫 데이터(시간·커서·포즈·인러셜라이저·비용 EMA)를 AnimInstance로 이관하고 AnimationSystem이 조밀 배열로 소유 — Animator는 핸들만 드는 얇은 컴포넌트가 된다(틱이 이미 시스템으로 간 트랙 C3와 결이 맞는다). 포즈 prev/curr 실본수 버퍼(512 고정 은퇴 — Animator 64KB×2·컨트롤러 64KB×2) · Bone 런타임 쓰기 완전 소멸 · 파일 전역 m_currAnimator 은퇴. 판정: 공유 애셋 런타임 쓰기 0 — 쓸 곳이 인스턴스 슬롯뿐이라 R1이 '고쳤다'가 아니라 '발생 불가'가 된다.",
-    refs: "AnimationSchedulerPlan §2.2① · §2.0 결정⑤ · §3 S3′", priority: "P0", days: 3, status: "todo", note: "" },
+    detail: "핫 데이터(시간·커서·포즈·인러셜라이저·비용 EMA)를 AnimInstance로 이관하고 조밀 배열로 소유 — Animator는 핸들만 드는 얇은 컴포넌트가 된다. <b>등록부 골격은 <code>AnimatorSystem</code>이 이미 갖고 있다</b>(트랙 C3 — 조밀 <code>vector&lt;Animator*&gt;</code> 단일 순회)이므로 그 위에 얹는다. 포즈 prev/curr 실본수 버퍼 · 512 고정 은퇴(<code>Animator.h:194-195</code> 2×512 · <code>AnimationController.h:38</code> 1×512). 판정: sizeof에서 64KB 배열 제거 + <b>GPU 업로드 boneCount가 실본수</b>(<code>EnhancedSceneRenderer.cpp:2814</code>의 MAX_BONES 고정 소멸).",
+    refs: "AnimationSchedulerPlan §1.0 E6 · §2.2① · §2.0 결정⑤ · §3 S3′", priority: "P0", days: 2.5, status: "todo",
+    note: "★ 9-14 재정찰로 3일 → 2.5일: <b>Bone 런타임 쓰기와 파일 전역 m_currAnimator는 이미 소멸했고</b>(공유 Bone 클래스 자체가 사라졌다), 시스템 소유 등록부도 절반 선착이다. 남은 것은 핫 데이터 이관과 512 고정 은퇴. ★ 판정 기준 정정: \"공유 애셋 런타임 쓰기 0\"은 이미 충족이므로 이 슬라이스의 실판정은 <b>배열 제거와 실본수 업로드</b>다." },
   { phase: 13, id: "13-4", title: "S3.5 — 태스크 레시피 + Executor",
-    detail: "★ 3세대 진입점. AnimTaskList(POD 플랫, 의존은 같은 리스트 내 앞선 인덱스 → 기록 순서가 곧 실행 순서, 런타임 위상 정렬 0) · 프레임을 Update(로직만, 포즈 수학 0회)/Execute(포즈 수학) 2패스로 분리 · 출력에서 도달 가능한 체인만 실행(비활성 상태머신 가지 비용 0) · 워커별 포즈 버퍼 풀 + steal-in-place · 팔레트 프레임 아레나(선형 할당자) 신설, ProxyCommand는 {offset,count}만 든다. 판정: 비활성 가지 포즈 계산 0회 · 인스턴스당 살아 있는 포즈 버퍼 ≤ 4 · 팔레트 힙 할당 0.",
-    refs: "AnimationSchedulerPlan §2.2③⑤ · §3 S3.5", priority: "P0", days: 3, status: "todo",
-    note: "★ 태스크 리스트는 프론트엔드 독립 계약 — S8에서 바이트코드 VM을 얹어도 Executor·Pose·버퍼 풀·강등 사다리는 한 줄도 안 바뀐다." },
+    detail: "★ 3세대 진입점. AnimTaskList(POD 플랫, 의존은 같은 리스트 내 앞선 인덱스 → 기록 순서가 곧 실행 순서, 런타임 위상 정렬 0) · 프레임을 Update(로직만, 포즈 수학 0회)/Execute(포즈 수학) 2패스로 분리 · 출력에서 도달 가능한 체인만 실행(비활성 상태머신 가지 비용 0) · <b>범위 로컬 포즈 버퍼 풀</b> + steal-in-place · 팔레트 프레임 아레나(선형 할당자) 신설, ProxyCommand는 {offset,count}만 든다(현재는 <code>make_shared&lt;matrix4x4[]&gt;(MAX_BONES)</code> — ProxyCommand.cpp:93). 판정: 비활성 가지 포즈 계산 0회 · 인스턴스당 살아 있는 포즈 버퍼 ≤ 4 · 팔레트 힙 할당 0.",
+    refs: "AnimationSchedulerPlan §1.0 · §2.2③⑤ · §3 S3.5", priority: "P0", days: 3, status: "todo",
+    note: "★ 태스크 리스트는 프론트엔드 독립 계약 — S8에서 바이트코드 VM을 얹어도 Executor·Pose·버퍼 풀·강등 사다리는 한 줄도 안 바뀐다. ★ 9-14 재정찰: <b>포즈 풀에 워커 인덱스가 필요 없다.</b> flowpool은 <code>concurrency()</code>만 노출하고 인덱스를 주지 않지만, 범위 body 로컬 scratch가 같은 목적(동시 실행 중 버퍼 비공유)을 그대로 달성한다 — JobSystemFeasibilityAnalysis의 J2(워커 인덱스 노출)는 전제였던 WorkerPool이 사라져 무효다." },
   { phase: 13, id: "13-5", title: "S3.6 — 관측 본 물질화",
-    detail: "뼈 GameObject를 '포즈 저장소'에서 '읽기 전용 투영면'으로 재정의. 관측 집합 4조건(뼈 아닌 자식 보유 · 소켓 · 에디터 선택 · m_bPinned)을 구조 변경 시에만 산출하고, 비관측 본은 Transform 갱신을 하지 않는다. 탈출 밸브: BoneComponent::GetWorldTransform()이 포즈에서 조상 사슬만 타고 온디맨드 FK(O(깊이)) + 해당 본을 관측 집합으로 자동 승격 — grep이 놓친 숨은 소비자가 조용히 깨지지 않고 스스로 드러난다. 소켓 갱신 3중 복제도 관측 집합으로 통합. 판정: 744 뼈 노드 씬에서 프레임당 Transform 기록 수 = 관측 본 수 · 부착물 위치 왕복 검사 통과.",
-    refs: "AnimationSchedulerPlan §2.2④ · §2.0 결정① · SceneGraphRedesignPlan 트랙 E(E7-b)", priority: "P1", days: 2, status: "todo",
-    note: "★ SceneGraph 페이즈와 경계가 걸친다 — BoneComponent(E7-b)의 계약 변경이라 그쪽 계획에도 한 줄 남길 것. 폐기가 아니라 완성(m_boneIndex·m_resolvedSerial 캐시는 투영 경로에서 계속 쓰인다)." },
+    detail: "뼈 GameObject를 '포즈 저장소'에서 '읽기 전용 투영면'으로 재정의. 관측 집합 4조건(뼈 아닌 자식 보유 · 소켓 · 에디터 선택 · m_bPinned)을 구조 변경 시에만 산출하고, 비관측 본은 Transform 갱신을 하지 않는다. 탈출 밸브: BoneComponent::GetWorldTransform()이 포즈에서 조상 사슬만 타고 온디맨드 FK(O(깊이)) + 해당 본을 관측 집합으로 자동 승격 — grep이 놓친 숨은 소비자가 조용히 깨지지 않고 스스로 드러난다. 소켓 갱신도 관측 집합으로 통합(계산 2곳 AnimationJob.cpp:362·471 + 커밋 1곳 :210). 판정: 744 뼈 노드 씬에서 프레임당 Transform 기록 수 = 관측 본 수 · 부착물 위치 왕복 검사 통과.",
+    refs: "AnimationSchedulerPlan §1.0 · §2.2④ · §2.0 결정① · SceneGraphRedesignPlan 트랙 E(E7-b)", priority: "P1", days: 2, status: "todo",
+    note: "★ SceneGraph 페이즈와 경계가 걸친다 — BoneComponent(E7-b)의 계약 변경이라 그쪽 계획에도 한 줄 남길 것. 폐기가 아니라 완성(m_boneIndex·m_resolvedSerial 캐시는 투영 경로에서 계속 쓰인다). ★ 9-14 재정찰 — <b>출발점이 바뀌었다.</b> X0~X8 이후 뼈 Transform 쓰기는 <code>Scene::PublishAnimatorPoseImpl</code>(Scene.cpp:4406)의 바인딩 루프 <b>한 곳</b>으로 모여 있고, 본 인덱스→exec 표(<code>boneExecByIndex</code>)를 굽고 값 비교 dedup까지 붙어 있다. 계획이 상정한 \"UpdateModelRecursive 프레임당 3회 순회\"가 아니므로 <b>관측 집합은 그 루프에 얹는다</b> — 공수는 2일 유지(대상이 옮겨졌을 뿐 일의 양은 같다)." },
   { phase: 13, id: "13-6", title: "S4 — Significance + 레시피 강등 사다리",
-    detail: "Camera::CalculateLODDistance·GetFrustum 첫 배선(FoliageComponent 컬링 패턴 재사용) + 화면 투영 높이 → significance(멀티카메라는 max) · 강등 사다리 L0~L7을 AnimTaskList에 대한 순수 변환으로 구현(L1 IK/BoneTransform 제거 · L2 애디티브 제거 · L3 마스크 블렌드 패스스루 · L4 블렌드 스냅 · L5 본 프리픽스 · L6 틱 1/2·1/4 + 포즈 보간 · L7 동결) · 인러셜라이제이션(L4 팝 완화 · 승격 복귀의 전제) · 재가시 즉시 L0 풀 평가 · 에디터 L0 고정. 판정: 화면 밖 비용 ≈ 0 · 등급별 비용이 단조 감소 · 전환 팝 없음.",
+    detail: "<b>거리 산출을 새로 만들고</b>(<code>Camera::CalculateLODDistance</code>는 삭제됐다 — 9-14) <code>Camera::TryGetFrustum</code>에 얹는다(FoliageComponent 컬링 패턴 재사용) + 화면 투영 높이 → significance(멀티카메라는 max) · 강등 사다리 L0~L7을 AnimTaskList에 대한 순수 변환으로 구현(L1 IK/BoneTransform 제거 · L2 애디티브 제거 · L3 마스크 블렌드 패스스루 · L4 블렌드 스냅 · L5 본 프리픽스 · L6 틱 1/2·1/4 + 포즈 보간 · L7 동결) · 인러셜라이제이션(L4 팝 완화 · 승격 복귀의 전제) · 재가시 즉시 L0 풀 평가 · 에디터 L0 고정. 판정: 화면 밖 비용 ≈ 0 · 등급별 비용이 단조 감소 · 전환 팝 없음.",
     refs: "AnimationSchedulerPlan §2.2⑥⑦ · §3 S4", priority: "P1", days: 4, status: "todo",
     note: "★ 기존 LOD가 갖지 못한 세 번째 축 — '얼마나 자주'·'몇 개 본'에 더해 '무엇을 도나'. 인러셜라이제이션이 빠지면 L4는 사다리에서 제외해야 하므로 같은 슬라이스로 묶었다." },
   { phase: 13, id: "13-7", title: "S5 — CPU 버짓 + 스케줄러 (계산형)",
     detail: "비용 EMA를 인스턴스가 아니라 태스크 종류별로 유지 → 임의 등급의 강등 후 비용이 계산으로 나온다(cost(inst,L) = Σ cost_ema(task.Type) over Degrade(L) 생존 태스크). significance 정렬 → 등급을 낮춰 가며 버짓 충족 지점 채택 · 승격 N프레임 유예 + 경계 ±ε 이중 히스테리시스 · EngineSetting 설정값(기본치는 S1 실측으로). 판정: 100체 씬 버짓 초과 프레임 1% 미만 · 예측 비용 대 실측 오차 15% 이내 · 버짓 변경에 등급 분포 단조 반응.",
     refs: "AnimationSchedulerPlan §2.2⑧ · §3 S5", priority: "P1", days: 3, status: "todo",
     note: "★ 언리얼 ABA와 갈리는 지점 — ABA는 인스턴스 EMA 하나로 '레이트 절반이면 비용도 절반'을 가정한다. 레시피가 costed item 목록이면 그 가정이 필요 없다. 오차 15% 초과 시 해당 태스크 종류만 인스턴스별 EMA로 내린다." },
-  { phase: 13, id: "13-8", title: "S6 — Job 배치 전환 + 계층 정위치",
-    detail: "애니메이터 1개=태스크 1개 → 워커 수 청크 분할 · 전용 8스레드 풀 vs 전역 WorkerPools 실측 비교 후 결정 · 이벤트 큐 정식화(락프리) · AnimationScheduler로 개명·이주(RenderEngine 헤더/ScriptBinder 구현 기형 해소 — PHASE 5 래칫 게이트 통과 필수). 판정: 태스크 수 = O(워커 수) · RenderEngine 애니메이션 헤더 잔존 0.",
-    refs: "AnimationSchedulerPlan §2.2⑨⑩·§2.3 · §3 S6", priority: "P1", days: 2, status: "todo", note: "" },
+  { phase: 13, id: "13-8", title: "S6 — 계층 정위치 + 이벤트 큐",
+    detail: "이벤트 큐 정식화(현재는 <code>ClrHost::QueueScriptMessage</code>가 SpinLock으로 적재 — 워커가 키프레임 이벤트를 쏟는 실측 경합 지점) · AnimationScheduler로 개명·이주(<code>RenderEngine\\AnimationJob.h</code> ↔ <code>SceneRuntime\\AnimationJob.cpp</code> 기형 해소 — PHASE 5 래칫 게이트 통과 필수). 판정: RenderEngine 애니메이션 헤더 잔존 0 · 이벤트 적재 경로 락 경합 0.",
+    refs: "AnimationSchedulerPlan §1.0 E9 · §2.2⑨⑩·§2.3 · §3 S6", priority: "P1", days: 1, status: "todo",
+    note: "★ 9-14 재정찰로 2일 → 1일, 제목도 바꿨다: <b>이 슬라이스의 절반이 사라졌다.</b> 전용 8스레드 풀은 FlowPool 채택으로 은퇴했고(<code>Engine::CpuRuntime().parallel_for</code>, AnimationJob.cpp:177) 태스크 입도도 이미 범위 분할이라 \"애니메이터 1개=태스크 1개\"와 \"청크 분할\"이 성립하지 않는다. \"전용 풀 vs 전역 WorkerPools 실측 비교\"는 <b>비교 대상 둘이 모두 사라져</b> 판단이 종결됐다(WorkerPool.h는 파일째 삭제). 남은 것은 이벤트 큐와 계층 정위치뿐이다." },
   { phase: 13, id: "13-9", title: "S7 — 버짓 HUD + 회귀 편입",
     detail: "ProfilerWindow 버짓 패널(등록/평가/강등 등급 분포 · 버짓 대비 실측 ms · 태스크 실행 스냅샷: 도달성·실행 순서·버퍼 소유) · 검증 씬을 pwsh 회귀 세트에 편입(이벤트 발화 순서·개수 고정 + 소켓 부착물 월드 위치 왕복 포함). 판정: 강등이 실시간 관측 · 회귀 통과.",
     refs: "AnimationSchedulerPlan §3 S7 · §4", priority: "P2", days: 2, status: "todo", note: "" },
   { phase: 13, id: "13-10", title: "S8 — 바이트코드 VM (선택 · 후행)",
     detail: "상태머신·그래프를 명령 스트림으로 컴파일하고 런타임은 선형 스캔만 한다. 레지스터 파일 두 벌(스칼라=float / 포즈=태스크 인덱스를 담는 SSA 이름표 — VM 실행 중 포즈 메모리 0) · 버전 스탬프로 레이아웃 불일치 거부(바인드 포즈 폴백) · 컴파일러는 에디터 모듈에 분리 · 핀↔레지스터 디버그 오버레이. 목적은 처리량이 아니라 구조적 강제: R1(애셋 쓰기)·E10(파라미터 문자열+뮤텍스)이 규약이 아니라 문법으로 불가능해지고, 런타임이 노드를 참조할 방법이 없어져 AnimationController.h → imgui_node_editor 간선이 소멸한다(PHASE 5 기여). 판정: Executor·Pose·버퍼 풀·강등 사다리 무변경.",
     refs: "AnimationSchedulerPlan §2.3 · §3 S8", priority: "P3", days: 7, status: "stopped",
-    note: "중단 — 선택 후행 항목이며 PHASE 13 완료 조건에서 제외한다. 처리량 이득은 먼저 태스크 시스템·강등 사다리로 검증하고, 그래프 해석 비용이나 런타임 노드 의존이 실제 병목으로 남을 때만 VM을 별도 제안으로 재개한다." },
+    note: "중단 — 선택 후행 항목이며 PHASE 13 완료 조건에서 제외한다. 처리량 이득은 먼저 태스크 시스템·강등 사다리로 검증하고, 그래프 해석 비용이나 런타임 노드 의존이 실제 병목으로 남을 때만 VM을 별도 제안으로 재개한다. ★ 9-14 재정찰: <b>판정 기준 하나는 이미 충족됐다</b> — <code>AnimationController.h</code>에 imgui_node_editor include도 <code>NodeEditor*</code> 멤버도 없다(런타임 노드 의존 소멸). 즉 이 항목이 사려던 것 중 \"런타임이 에디터를 모름\"은 다른 경로로 확보됐고, 남은 이유는 R1·E10을 규약이 아니라 <b>문법으로</b> 불가능하게 만드는 구조적 강제뿐이다 — 중단 판정은 그만큼 더 유효하다." },
 
   // ---------- PHASE 14: 프레임 프로파일러 수집·녹화·구간 분석 ----------
   { phase: 14, id: "14-0", title: "P0 — 현재 동작 기준선 + profiler selftest 표면",
