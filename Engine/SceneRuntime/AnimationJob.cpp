@@ -17,24 +17,23 @@
 #include "Profiler.h"                    // PHASE 13 S1: 단계 계측
 #include <mathematics/transform.hpp>
 
-inline float lerp(float a, float b, float f)
-{
-    return a + f * (b - a);
-}
+// PHASE 13 S0 — 같은 자리에 있던 전역 `lerp` 도 걷었다. 호출자가 0이었고
+// (포즈 산술은 math::lerp·math::slerp 를 쓴다), 접두사 없는 이름이 전역
+// 이름공간에 있는 데다 이 .cpp 는 유니티 빌드에 합쳐진다 — Profiler.h 의
+// `check` 가 PhysX·fmt 의 멤버 함수를 치환해 컴파일을 멈춘 것과 같은 함정이다.
 
-template <typename T>
-int CurrentKeyIndex(std::vector<T>& keys, double time)
-{
-    float duration = time;
-    for (UINT i = 0; i < keys.size() - 1; ++i)
-    {
-        if (duration <= keys[i + 1].m_time)
-        {
-            return i;
-        }
-    }
-    return -1;
-}
+// PHASE 13 S0 (R4) — 옛 CurrentKeyIndex 를 걷었다.
+//
+// 호출자가 0이었다(legacy 재귀 틱이 I6-B4b 에서 폐기되면서 마지막 소비자가
+// 사라졌다). 그런데 남아 있는 동안 결함 둘을 그대로 들고 있었다:
+//   · 빈 배열에서 `keys.size() - 1` 이 부호 없는 언더플로로 거대한 값이 되어
+//     범위 밖을 훑는다.
+//   · 시각이 마지막 키를 넘으면 -1 을 돌려주고, 호출자가 그것을 그대로
+//     인덱스로 쓰면 keys[-1] 이다.
+//
+// 지금 쓰는 키 검색은 assets::animation 의 LinearIntervalIndex 이고 size-2 에서
+// 멈춘다(ModelAnimationSampler.cpp). 죽은 함정을 파일에 남겨 두면 다음 사람이
+// 그것을 되살린다.
 
 AnimationJob::AnimationJob()
 {

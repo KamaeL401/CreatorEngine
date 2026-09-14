@@ -54,21 +54,34 @@ void AnimationController::SetCurState(std::string stateName)
 std::shared_ptr<AniTransition> AnimationController::CheckTransition()
 {
 #pragma region OLD_CODE
+	// PHASE 13 S0 (R5) — 기본 상태 확정.
+	//
+	// 원래 조건은 `if (!StateVec.size() >= 2)` 였다. `!` 가 size() 에 먼저
+	// 붙어 `(!size) >= 2`, 즉 0 또는 1 이 2 이상인가가 되어 **항상 거짓**이고,
+	// 그래서 이 분기는 한 번도 돌지 않았다(늘 아래 else 의 return nullptr).
+	//
+	// ★ 괄호만 옮기면 안 된다. `!(StateVec.size() >= 2)` 로 고치면 조건이
+	//   size < 2 에서 참이 되고 바로 아래에서 StateVec[1] 을 읽는다 — 상태가
+	//   0~1개인 컨트롤러에서 범위 밖 접근이다. 의도는 반대다: **[1] 을 읽을
+	//   수 있을 때만** 읽는다.
+	//
+	// 무엇이 기본값인가 — 0번은 any-state 다(Animator::CreateAnimationController
+	// 가 CreateState("Ani State", -1, isAny=true) 로 먼저 만든다). 그래서 실제
+	// 시작 상태는 1번이고, 1번까지 any 이름이면 0번으로 내려간다.
+	//
+	// 이 분기가 죽어 있으면 무엇이 깨지는가 — DeleteState 가 현재 상태를 지울 때
+	// m_curState 를 nullptr 로 둔다(이 파일 아래). 그 뒤로는 여기서 늘
+	// nullptr 을 돌려주므로 **그 컨트롤러는 전이를 영구히 보지 못한다.**
 	if (!m_curState)
 	{
-		if (!StateVec.size() >= 2)   //0���� anystate�����
+		if (StateVec.size() >= 2)
 		{
-			if (StateVec[1].get()->m_name != "Ani State")
-			{
-				m_curState = StateVec[1].get();
-			}
-			else
-			{
-				m_curState = StateVec[0].get();
-			}
+			m_curState = StateVec[1]->m_name != "Ani State"
+				? StateVec[1].get() : StateVec[0].get();
 		}
 		else
 		{
+			// 상태가 0~1개면 고를 기본값이 없다 — 옛 동작(전이 없음)을 그대로.
 			return nullptr;
 		}
 	}

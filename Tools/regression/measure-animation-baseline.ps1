@@ -138,7 +138,9 @@ foreach ($count in $Counts) {
 
 $rows | Format-Table -AutoSize | Out-String | Write-Host
 
-$header = "count`tticked`tbones`tprepareMs`tparallelMs`tcommitMs`ttotalMs`tinstanceSumMs`tspeedup`tperInstanceUs`tsamples"
+# ★ 각 열은 그 열의 중앙값이다 — 같은 프레임의 값이 아니므로
+#   prepare + parallel + commit 을 더해도 total 과 정확히 같지 않다.
+$header = "# 주의: 열마다 독립 중앙값 — 구간 합 != total`ncount`tticked`tbones`tprepareMs`tparallelMs`tcommitMs`ttotalMs`tinstanceSumMs`tspeedup`tperInstanceUs`tsamples"
 $lines = @("# PHASE 13 S1 애니메이션 비용 기선 — Release, 중앙값, 모델 $Model", "# 측정: $(Get-Date -Format 'yyyy-MM-dd')  실행 파일: $Exe", $header)
 foreach ($row in $rows) {
     $lines += ("{0}`t{1}`t{2}`t{3}`t{4}`t{5}`t{6}`t{7}`t{8}`t{9}`t{10}" -f `
