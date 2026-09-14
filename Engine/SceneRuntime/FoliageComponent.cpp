@@ -9,6 +9,7 @@
 #include "AuthoringParsedDocument.h"
 #include "SceneManager.h"
 #include "CpuRuntime.h"
+#include <span>
 #include "RenderScene.h"
 #include "Terrain.h"
 #include "Scene.h"
@@ -338,17 +339,25 @@ void FoliageComponent::UpdateFoliageCullingData(
 {
     if (m_foliageTypes.empty()) return;
 
-    const size_t count = m_foliageInstances.size();
-    if (count == 0) return;
-
-    auto process_range = [&](size_t begin, size_t end)
+    // 범위를 이름으로 넘긴다. body는 자기 몫의 span 하나만 받으므로 기준
+    // 포인터도 전체 개수도 없고, 다른 청크의 인스턴스를 만질 방법이 없다.
+    // 옛 본문 첫 줄의 경계 검사(i >= size())가 함께 사라진 것은 그래서다 —
+    // 넘어갈 곳이 없으면 검사할 것도 없다.
+    //
+    // 그 앞 경로는 hw*2+1개로 직접 잘라 구간마다 std::async를 띄웠다. 구간
+    // 수만큼 스레드 요청과 future 공유 상태가 힙에 생겼고, 잘린 모양은
+    // 부하와 무관하게 고정이었다.
+    //
+    // grain은 청크 크기가 아니라 하한이다. 인스턴스 하나당 하는 일(행렬
+    // 재구성 + AABB 변환 + 절두체 교차)에 비해 분할 기록이 묻힐 만큼만
+    // 잡아 두고, 몇 조각으로 자를지는 부하가 정하게 둔다.
+    static constexpr size_t kCullGrain = 256;
+    Engine::CpuRuntime().parallel_for(
+        std::span{ m_foliageInstances }, kCullGrain,
+        [this, &cameraFrustum](std::span<FoliageInstance> chunk)
     {
-        for (size_t i = begin; i < end; ++i)
+        for (FoliageInstance& foliage : chunk)
         {
-            if (i >= m_foliageInstances.size()) return;
-
-            auto& foliage = m_foliageInstances[i];
-
             // 경계 체크 보정: >=
             if (static_cast<size_t>(foliage.m_foliageTypeID) >= m_foliageTypes.size())
                 continue;
@@ -378,18 +387,7 @@ void FoliageComponent::UpdateFoliageCullingData(
 				foliage.m_isCulled = false;
             }
         }
-    };
-
-    // 범위를 통째로 넘긴다. 옛 경로는 hw*2+1개로 직접 잘라 구간마다
-    // std::async를 띄웠다 — 구간 수만큼 스레드 요청과 future 공유 상태가
-    // 힙에 생겼고, 잘린 모양은 부하와 무관하게 고정이었다.
-    //
-    // grain은 구간 크기가 아니라 하한이다. 인스턴스 하나당 하는 일(행렬
-    // 재구성 + AABB 변환 + 절두체 교차)에 비해 분할 기록이 묻힐 만큼만
-    // 잡아 두고, 실제로 몇 조각으로 자를지는 부하가 정하게 둔다.
-    static constexpr size_t kCullGrain = 256;
-    Engine::CpuRuntime().parallel_for(
-        m_foliageInstances.size(), kCullGrain, process_range);
+    });
 }
 
 

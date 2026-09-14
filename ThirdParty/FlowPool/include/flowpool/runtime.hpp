@@ -16,6 +16,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -54,6 +55,21 @@ namespace flowpool
         // element cannot drag a whole chunk with it. Pays more scheduling for that.
         fixed
     };
+
+    // What an element has to be before a chunk of a range holding it can be handed
+    // to another thread: copyable by a byte copy, with no destructor to run and no
+    // invariant a byte copy would break. Contiguous storage of such elements is the
+    // shape this layer is built to split.
+    //
+    // This is what the language can check, and it is not the whole contract. A
+    // struct holding a raw pointer is trivially copyable and passes; the pointer is
+    // then exactly the scattered indirection the constraint exists to keep out. What
+    // it does catch is the direct form -- an array of pointers, or of anything with
+    // a destructor -- which is the mistake that has actually been made here.
+    template <class T>
+    concept range_element =
+        std::is_trivially_copyable_v<std::remove_const_t<T>> &&
+        !std::is_pointer_v<std::remove_const_t<T>>;
 
     // Where a submitted request ended up. Leaving `running` is final.
     //
@@ -456,6 +472,46 @@ namespace flowpool
             // below instead of this one.
             oneapi::tbb::task_group_context context(oneapi::tbb::task_group_context::isolated);
             run_range(count, grain, split, context, std::forward<Function>(function));
+        }
+
+        // The range this layer is built for: contiguous storage, named rather than
+        // counted, holding elements a chunk of which can be moved between threads.
+        //
+        // The body is handed its own chunk as a span and nothing else. It has no base
+        // pointer and no total count, so it cannot read or write another chunk's
+        // elements -- the property a runtime safety system would otherwise have to
+        // watch for. Whatever the body needs beyond its elements it still captures,
+        // and this says nothing about that.
+        //
+        // std::span means any contiguous standard container works and nothing else
+        // does: vector, array, a C array, a subspan of one.
+        //
+        //   cpu.parallel_for(std::span{instances}, 256,
+        //       [](std::span<FoliageInstance> chunk) { for (auto& one : chunk) ... });
+        //
+        // grain is a floor on how small a chunk may get, not the chunk size.
+        template <class T, class Function>
+            requires range_element<T> &&
+                     std::invocable<const std::remove_reference_t<Function>&, std::span<T>>
+        void parallel_for(std::span<T> elements, std::size_t grain, Function&& function)
+        {
+            parallel_for(elements, grain, range_split::adaptive, std::forward<Function>(function));
+        }
+
+        template <class T, class Function>
+            requires range_element<T> &&
+                     std::invocable<const std::remove_reference_t<Function>&, std::span<T>>
+        void parallel_for(
+            std::span<T> elements, std::size_t grain, range_split split, Function&& function
+        )
+        {
+            parallel_for(
+                elements.size(),
+                grain,
+                split,
+                [elements, &function](std::size_t first, std::size_t last)
+                { std::invoke(std::as_const(function), elements.subspan(first, last - first)); }
+            );
         }
 
         // The same range, cut the same way, but stopping when the request that owns

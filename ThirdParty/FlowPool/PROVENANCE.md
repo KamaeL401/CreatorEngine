@@ -1,7 +1,7 @@
 # FlowPool provenance
 
 - Upstream: https://github.com/29thnight/FlowPool
-- Pinned commit: `568d74f8694aa2b80e2ffa9c025619b53ccd1a04`
+- Pinned commit: `0c974da3a8942fba2da59615498ad49a20320b1f`
   (2026-09-14, "feat: take work that does not fit a range, and room for work that blocks")
 - Retrieved: 2026-09-14
 - License: first-party. Same author as this engine; no third-party terms apply.
@@ -16,13 +16,13 @@ compiles them directly -- the same arrangement as fastgltf. The wiring lives in
 | File | SHA-256 |
 | --- | --- |
 | `include/flowpool/flowpool.hpp` | `91bffb97d286e569561a1e197a5474ef37ac29ae48febef6f76a64fee91b179c` |
-| `include/flowpool/runtime.hpp` | `a346753d738a351f5def30b3387e572503a8bbeacfc01f41ffca92a94aa08781` |
+| `include/flowpool/runtime.hpp` | `15cb60716acd72ba9a3a95cae9d9713cfe5cab87698f03e46a85d221bb237019` |
 | `src/runtime.cpp` | `fd180bb0b7a683273e32f5d27d591eab47491b3fce758e3a4696c33e5d0f8e17` |
 
 Verify against upstream at the pinned commit:
 
 ```
-git -C <flowpool> checkout 568d74f8694a
+git -C <flowpool> checkout 0c974da3a894
 sha256sum include/flowpool/flowpool.hpp include/flowpool/runtime.hpp src/runtime.cpp
 ```
 
@@ -65,17 +65,32 @@ bounded wait, and a shutdown that hangs is worse than one that gives up.
 
 ### Measured cost
 
-Honest numbers, because adopting this was a decision and not a win:
+Honest numbers, because adopting this was a decision and not a win. The pair
+below differs by exactly one commit -- both builds are `origin/master` plus an
+unrelated fix to quadratic iteration in the authoring layer, so the only thing
+between them is how work is submitted. Four cycles, paired per cycle:
 
-- **Animation: 1.24x slower**, +0.31 ms per frame on a 32-animator scene, against
-  the dedicated eight-thread pool it replaced. Six explanations were tested --
-  worker wake-up, arena width, thread priority, the partitioner, the shape of the
-  per-element body, and per-call cost -- and all six were rejected. The cause is
-  not identified.
-- **Foliage: about 18% faster** than the `std::async` path, on 65,536 instances.
-- Everything else moved for the contract rather than for speed. `std::async`
-  could not be cancelled, which meant a scene unload had no way to stop a load it
-  had started; that is now `cancel()` plus `drain()`.
+| | before | after | |
+| --- | --- | --- | --- |
+| Foliage culling, 65,536 instances | 0.78 ms | 0.70 ms | **10% faster** |
+| Animation tick, 32 animators | 1.08 ms | 1.56 ms | **44% slower** |
+
+Same library, same arena, same process, opposite results. The work decides.
+Foliage is `std::vector<FoliageInstance>`: contiguous, trivially copyable, every
+element costing about the same. Animation is `Animator*` into scattered heap
+objects whose per-element cost varies. Eight explanations for the animation gap
+have been tested and rejected -- worker wake-up, arena width, thread priority,
+the partitioner, the shape of the per-element body, per-call cost, the process
+parallelism allowance, and the typed range. The cause is not identified.
+
+Everything else moved for the contract rather than for speed. `std::async` could
+not be cancelled, which meant a scene unload had no way to stop a load it had
+started; that is now `cancel()` plus `drain()`.
+
+The foliage path takes the typed range -- `parallel_for` over a `std::span` of a
+constrained element type -- which measured the same as the count form it replaced
+and removed the bounds check the old body opened with. The animation path cannot:
+an array of pointers does not satisfy `range_element` and does not compile.
 
 An empty `parallel_for` call costs 8 µs and the range machinery returns 5.5x to
 7.4x on twelve threads for uniform work, so the animation gap is not the library
