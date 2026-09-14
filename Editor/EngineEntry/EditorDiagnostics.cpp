@@ -2,6 +2,8 @@
 #include "EditorObjectOperations.h"
 #include "Scene.h"
 #include "Animator.h"
+#include "SceneManager.h"
+#include "RenderScene.h"  // PHASE 13 S1: AnimationJob 계측 스냅샷
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -138,6 +140,15 @@ namespace EditorDiagnostics
         using CommandCore::CommandData;
         CommandData data = CommandData::Object(), entries = CommandData::Array();
         std::size_t animatorCount = 0;
+
+        // PHASE 13 S1 — 틱 비용 스냅샷. 제품 틱이 barrier 뒤에 남긴 값을 읽기만
+        // 한다(publish 메트릭과 같은 규약 — 관측이 틱을 다시 돌리지 않는다).
+        // 렌더 씬이 없으면(헤드리스 초기 프레임) sample=0이 그 사실을 말한다.
+        RenderScene* renderScene = SceneManagers->GetRenderScene();
+        AnimationJob* animationJob =
+            nullptr != renderScene ? &renderScene->GetAnimationJob() : nullptr;
+        const AnimationTickMetrics tickMetrics = nullptr != animationJob
+            ? animationJob->GetLastTickMetrics() : AnimationTickMetrics{};
         for (const auto& object : scene->m_Entities)
         {
             if (!object || object->IsDestroyMark()) continue;
@@ -206,6 +217,19 @@ namespace EditorDiagnostics
             publication.Set("localWrites", CommandData::Int(publish.localWrites));
             publication.Set("queuedRoots", CommandData::Int(publish.queuedRoots));
             publication.Set("paletteDirty", CommandData::Int(publish.paletteDirty));
+            // S1 — 인스턴스별 비용. 버짓 배분(S5)이 성립하려면 "인스턴스마다
+            // 비용이 다르다"가 먼저 수치로 보여야 한다. 없으면(-1) 이 애니메이터가
+            // 지난 프레임 틱 대상이 아니었다는 뜻이다.
+            AnimationInstanceCost cost{};
+            const bool hasCost = nullptr != animationJob
+                && animationJob->TryGetInstanceCost(animator->GetInstanceID(), cost);
+            entry.Set("tickMs", CommandData::Double(hasCost ? cost.ms : -1.0));
+            entry.Set("tickBones", CommandData::Int(hasCost ? cost.bones : 0));
+            std::printf("[CLI] animator.status cost %s ms=%.4f bones=%zu ticked=%d\n",
+                object->GetHashedName().ToString().c_str(),
+                hasCost ? cost.ms : -1.0, hasCost ? cost.bones : 0,
+                hasCost ? 1 : 0);
+
             entry.Set("publication", std::move(publication));
             entries.Append(std::move(entry));
             std::printf("[CLI] animator.status publish %s source=%s uploaded=%d "
@@ -245,6 +269,29 @@ namespace EditorDiagnostics
             (unsigned long long)proxy.committed,
             (unsigned long long)proxy.pending,
             (unsigned long long)proxy.publishCalls);
+        // S1 — 단계 기선. parallelMs(벽시계)와 instanceSumMs(코어 시간 합)를
+        // 같은 줄에 둔다: 둘의 비가 이 구간이 실제로 얻은 병렬도이고, 그것이
+        // 1에 가까우면 분배가 일어나지 않은 것이다.
+        CommandData animtick = CommandData::Object();
+        animtick.Set("sample", CommandData::Int(static_cast<int64_t>(tickMetrics.sample)));
+        animtick.Set("prepareMs", CommandData::Double(tickMetrics.prepareMs));
+        animtick.Set("parallelMs", CommandData::Double(tickMetrics.parallelMs));
+        animtick.Set("commitMs", CommandData::Double(tickMetrics.commitMs));
+        animtick.Set("totalMs", CommandData::Double(tickMetrics.totalMs));
+        animtick.Set("instanceSumMs", CommandData::Double(tickMetrics.instanceSumMs));
+        animtick.Set("registered", CommandData::Int(static_cast<int64_t>(tickMetrics.animatorsRegistered)));
+        animtick.Set("ticked", CommandData::Int(static_cast<int64_t>(tickMetrics.animatorsTicked)));
+        animtick.Set("bones", CommandData::Int(static_cast<int64_t>(tickMetrics.boneSum)));
+        data.Set("animtick", std::move(animtick));
+        std::printf("[CLI] animator.status animtick sample=%llu prepareMs=%.4f "
+            "parallelMs=%.4f commitMs=%.4f totalMs=%.4f instanceSumMs=%.4f "
+            "registered=%zu ticked=%zu bones=%zu\n",
+            (unsigned long long)tickMetrics.sample,
+            tickMetrics.prepareMs, tickMetrics.parallelMs, tickMetrics.commitMs,
+            tickMetrics.totalMs, tickMetrics.instanceSumMs,
+            tickMetrics.animatorsRegistered, tickMetrics.animatorsTicked,
+            tickMetrics.boneSum);
+
         data.Set("animators", std::move(entries));
         data.Set("count", CommandData::Int(animatorCount));
         data.Set("proxyCommitted", CommandData::Int(proxy.committed));

@@ -1,11 +1,52 @@
 #pragma once
 #include "../Utility_Framework/Core.Minimal.h"
 #include <mathematics/matrix4x4.hpp>
+#include <cstddef>
+#include <cstdint>
+#include <mutex>
+#include <vector>
 
 class RenderScene;
 class Animator;
 class AnimationController;
 namespace assets { class ModelAssetGeneration; } // PHASE 3.75 MBC8
+
+// PHASE 13 S1 — 계측 기선.
+//
+// 이 페이즈의 모든 개선(키 커서·베이크·할당 제거·강등 사다리)은 "빨라졌다"가
+// 아니라 "이 수치가 내려갔다"로 판정된다. 그래서 계측이 먼저 들어간다.
+//
+// ★ 단계를 셋으로 쪼개 재는 이유. 바깥에서 재는 총량은 이미 있다
+//   (SceneManager.cpp의 PROFILE_CPU_BEGIN("InternalAnimationUpdateEvent")).
+//   그것만으로는 비용이 어디 있는지 말할 수 없고, 지금 이 경로에는 답을 갈라야
+//   하는 질문이 하나 걸려 있다 — FlowPool 채택 후 애니메이션 틱이 전용 풀 대비
+//   44% 느리게 측정됐고 원인이 규명되지 않았다(ThirdParty/FlowPool/PROVENANCE.md).
+//   준비·병렬·커밋을 따로 재고 parallelMs 와 instanceSumMs 를 나란히 두면
+//   "일 자체가 느려졌나(instanceSumMs 증가)"와 "분배가 새나(parallelMs 대비
+//   instanceSumMs 비율 하락)"가 구별된다. 총량 하나로는 그 둘이 같은 숫자다.
+struct AnimationTickMetrics
+{
+	std::uint64_t sample{};              // 이 스냅샷이 몇 번째 Update 인가
+	double        prepareMs{};           // ① 직렬 준비(스냅샷·필터·generation 사본)
+	double        parallelMs{};          // ② 병렬 구간 벽시계
+	double        commitMs{};            // ③ barrier 뒤 직렬 커밋(포즈 게시·소켓)
+	double        totalMs{};             // ①+②+③
+	double        instanceSumMs{};       // 인스턴스별 코어 시간 합(②의 내용물)
+	std::size_t   animatorsRegistered{}; // 등록부 크기
+	std::size_t   animatorsTicked{};     // 실제로 돈 수(필터 통과)
+	std::size_t   boneSum{};             // 이번 프레임 평가한 본 수 합
+};
+
+// 인스턴스별 실측. §2.2⑧의 태스크별 EMA 는 S5 몫이고, 여기서는 "인스턴스마다
+// 비용이 다르다"는 사실 자체를 수치로 남기는 것이 목적이다 — 버짓 배분이
+// 성립하려면 그 분산이 먼저 관측돼야 한다.
+struct AnimationInstanceCost
+{
+	std::size_t animatorId{};
+	std::size_t bones{};
+	double      ms{};
+};
+
 class AnimationJob
 {
 public:
@@ -33,6 +74,12 @@ public:
 	void UnregisterAnimator(Animator* animator);
 	size_t GetAnimatorCount() const;
 	void Finalize();
+
+	// S1 — 마지막 Update 의 읽기 전용 스냅샷. 관측이 제품 경로를 다시 부르지
+	// 않는다는 규약은 MBC10(animator.status)과 같다 — 여기서도 계측은 틱이
+	// 남긴 값을 읽기만 한다.
+	AnimationTickMetrics GetLastTickMetrics() const;
+	bool TryGetInstanceCost(std::size_t animatorId, AnimationInstanceCost& outCost) const;
 private:
 	void PrepareAnimation();
     void CleanUp();
@@ -60,6 +107,18 @@ private:
 	// 프레임마다 새로 잡지 않으려고 멤버로 둔다. Update는 게임 스레드
 	// 하나에서만 불린다.
 	std::vector<AnimationTick> m_ticks;
+
+	// S1 계측. m_tickMs 는 m_ticks 와 같은 인덱스이고 워커가 자기 원소만
+	// 쓴다(공유 카운터가 없으므로 측정 자체가 경합을 만들지 않는다).
+	// 스냅샷 둘은 게임 스레드가 barrier 뒤에서 채우고 CLI 가 읽으므로
+	// 뮤텍스로 가린다 — Scene::m_lastAnimatorPoseMetrics 와 같은 양식.
+	std::vector<double>                m_tickMs;
+	// 걷는 동안에는 잠그지 않는다 — 다 채운 뒤 스냅샷 자리와 한 번에 맞바꾼다.
+	std::vector<AnimationInstanceCost> m_costScratch;
+	mutable std::mutex                 m_metricsMutex;
+	AnimationTickMetrics               m_lastMetrics{};
+	std::vector<AnimationInstanceCost> m_lastInstanceCosts;
+	std::uint64_t                      m_sampleCount{};
 
 	Core::DelegateHandle m_sceneLoadedHandle;
 	Core::DelegateHandle m_sceneUnloadedHandle;

@@ -1,0 +1,6 @@
+# PHASE 13 S1 애니메이션 비용 기선 — Release, 중앙값, 모델 SU_Mythic
+# 측정: 2026-09-15  실행 파일: C:\Users\idene\source\repos\CreatorEngine\Bin\x64-Release\Editor\CreatorEditor.exe
+count	ticked	bones	prepareMs	parallelMs	commitMs	totalMs	instanceSumMs	speedup	perInstanceUs	samples
+10	10	590	0.0011	0.0298	0.0227	0.054	0.0945	3.17	9.4	9
+50	50	2950	0.0067	0.1115	0.1297	0.2544	0.4371	3.92	8.7	9
+100	100	5900	0.01	0.1774	0.311	0.4765	0.8194	4.62	8.2	9

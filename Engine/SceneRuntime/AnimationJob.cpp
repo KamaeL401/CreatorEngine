@@ -14,6 +14,7 @@
 #include <span>
 #include <atomic> // D34b: 루트 본 부재 1회 경고
 #include "ModelConsumptionDiagnostics.h" // MBC10: 틱 경로 관측(읽기 전용 계수)
+#include "Profiler.h"                    // PHASE 13 S1: 단계 계측
 #include <mathematics/transform.hpp>
 
 inline float lerp(float a, float b, float f)
@@ -102,9 +103,33 @@ std::vector<Animator*> AnimationJob::SnapshotAnimators()
 	return snapshot;
 }
 
+AnimationTickMetrics AnimationJob::GetLastTickMetrics() const
+{
+	std::lock_guard<std::mutex> lock(m_metricsMutex);
+	return m_lastMetrics;
+}
+
+bool AnimationJob::TryGetInstanceCost(std::size_t animatorId,
+	AnimationInstanceCost& outCost) const
+{
+	std::lock_guard<std::mutex> lock(m_metricsMutex);
+	for (const AnimationInstanceCost& cost : m_lastInstanceCosts)
+	{
+		if (cost.animatorId != animatorId) continue;
+		outCost = cost;
+		return true;
+	}
+	return false;
+}
+
 void AnimationJob::Update(float deltaTime)
 {
+	// S1 — 단계 셋을 따로 잰다. 근거는 AnimationJob.h 의 AnimationTickMetrics 주석.
+	AnimationTickMetrics metrics{};
+	Benchmark prepareTimer;
+
 	const auto currentAnimators = SnapshotAnimators();
+	metrics.animatorsRegistered = GetAnimatorCount();
 
     // 1) 직렬 준비. 병렬로 돌려서 득이 없는 몫을 전부 여기서 끝낸다.
     //
@@ -118,6 +143,7 @@ void AnimationJob::Update(float deltaTime)
     //
     //    준비 자체는 포즈 평가에 비하면 싸고, 게임 스레드 하나에서만
     //    돌므로 참조수 증감이 코어를 넘지 않는다.
+    PROFILE_CPU_BEGIN("Animation.Prepare");
     m_ticks.clear();
     m_ticks.reserve(currentAnimators.size());
     for (Animator* animator : currentAnimators)
@@ -163,6 +189,14 @@ void AnimationJob::Update(float deltaTime)
 
         m_ticks.push_back({ animator, std::move(generation), deltaT });
     }
+    PROFILE_CPU_END();
+
+    // S1 — 준비가 끝난 자리에서 ①을 확정한다. m_tickMs 는 m_ticks 와 같은
+    // 인덱스로 맞춰 두고 워커가 자기 칸만 쓴다. assign 은 capacity 를 유지하므로
+    // 정상 상태에서 할당이 없다(reserve 가 공짜인 것과 같은 이유).
+    metrics.animatorsTicked = m_ticks.size();
+    metrics.prepareMs = prepareTimer.GetElapsedTime();
+    m_tickMs.assign(m_ticks.size(), 0.0);
 
     // 2) 병렬 구간. 남은 것은 포즈 평가뿐이고, 원소는 전부 일한다.
     //
@@ -174,6 +208,8 @@ void AnimationJob::Update(float deltaTime)
     //    raw Animator* 의 안전 근거는 스냅샷 주석에 있다. 이 호출은 정상
     //    반환 시점이 곧 전 구간 완료라 잡이 프레임 경계를 넘지 않는다 —
     //    옛 NotifyAllAndWait가 지키던 불변식 그대로다.
+    PROFILE_CPU_BEGIN("Animation.Evaluate");
+    Benchmark parallelTimer;
     Engine::CpuRuntime().parallel_for(
         m_ticks.size(), 1,
         [this](size_t first, size_t last)
@@ -181,16 +217,47 @@ void AnimationJob::Update(float deltaTime)
             for (size_t index = first; index < last; ++index)
             {
                 const AnimationTick& tick = m_ticks[index];
+                // S1 — 인스턴스마다 따로 잰다. 칸이 인덱스로 갈려 있어 경합은
+                // 없다(각 워커가 자기 구간만 쓴다). 구간 경계의 두 칸은 같은
+                // 캐시 라인에 걸릴 수 있지만, 인스턴스 하나가 ~8µs 도는 동안
+                // 쓰기가 한 번뿐이라 그 공유는 측정에 잡히지 않는다.
+                Benchmark instanceTimer;
                 TickGeneration(*tick.animator, *tick.generation, tick.deltaT);
+                m_tickMs[index] = instanceTimer.GetElapsedTime();
             }
         }
     );
+    metrics.parallelMs = parallelTimer.GetElapsedTime();
+    PROFILE_CPU_END();
+
+    // S1 — ②의 내용물을 걷는다. m_ticks 가 비워지기 전이어야 한다.
+    //
+    // ★ instanceSumMs 와 parallelMs 를 나란히 두는 것이 이 계측의 핵심이다.
+    //   전자는 코어 시간의 합, 후자는 벽시계다. 둘의 비가 곧 이 구간이 실제로
+    //   얻은 병렬도이고, 그것이 1에 가까우면 분배가 일어나지 않은 것이다 —
+    //   FlowPool 회귀(PROVENANCE.md)가 "일이 느려진 것"인지 "분배가 새는
+    //   것"인지를 이 두 숫자가 가른다.
+    m_costScratch.clear();
+    m_costScratch.reserve(m_ticks.size());
+    for (size_t index = 0; index < m_ticks.size(); ++index)
+    {
+        const Animator* animator = m_ticks[index].animator;
+        if (nullptr == animator) continue;
+        const double ms = m_tickMs[index];
+        const std::size_t bones = animator->GetBoneCount();
+        metrics.instanceSumMs += ms;
+        metrics.boneSum += bones;
+        m_costScratch.push_back({ animator->GetInstanceID(), bones, ms });
+    }
 
     // 페이로드는 이 구간보다 오래 살 이유가 없다. 남겨 두면 틱이 붙든
     // generation 사본과 Animator* 가 다음 Update까지 그대로 있어, 씬을
     // 내린 뒤에도 모델 에셋이 프레임 하나를 더 버틴다. capacity는 남으므로
     // 다음 프레임 reserve는 여전히 공짜다.
     m_ticks.clear();
+
+	PROFILE_CPU_BEGIN("Animation.Commit");
+	Benchmark commitTimer;
 
 	// X7 — worker는 Animator 소유 pose/socket staging만 쓴다. Scene packed
 	// storage와 부착 오브젝트 Transform은 모든 job이 끝난 이 barrier 뒤에서
@@ -214,6 +281,17 @@ void AnimationJob::Update(float deltaTime)
 				socket->m_boneMatrix, TransformWriteReason::Animator);
 			socket->Update();
 		}
+	}
+	metrics.commitMs = commitTimer.GetElapsedTime();
+	PROFILE_CPU_END();
+
+	// S1 — 스냅샷 게시. 관측은 이 값을 읽기만 한다(MBC10과 같은 규약).
+	metrics.totalMs = metrics.prepareMs + metrics.parallelMs + metrics.commitMs;
+	metrics.sample = ++m_sampleCount;
+	{
+		std::lock_guard<std::mutex> lock(m_metricsMutex);
+		m_lastMetrics = metrics;
+		m_lastInstanceCosts.swap(m_costScratch);
 	}
 }
 
