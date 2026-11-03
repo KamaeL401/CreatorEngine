@@ -49,6 +49,9 @@ class GpuGeometryVisibility final : private IRHIUploadTransactionListener
     static constexpr std::uint32_t kWorkRingHeaderWords = 16;
     static constexpr std::uint32_t kSharedViewCapacity = 8;
     static constexpr std::uint32_t kWorkRingSlots = 256;
+    // Ring 뒤의 인스턴스 front stage: 카운터 4개와 bin당 survivor 항목 하나.
+    static constexpr std::uint32_t kWorkRingAdmissionWords = 4 + 4096;
+    static constexpr std::uint32_t kWorkQueueWords = kWorkRingHeaderWords + kWorkRingSlots + kWorkRingAdmissionWords;
     static constexpr std::uint32_t kInitialSubdivisions = 16;
     // Bounded persistent dispatch, not a measured occupancy optimum.
     static constexpr std::uint32_t kPersistentConsumerGroups = 128;

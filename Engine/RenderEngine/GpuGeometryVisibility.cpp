@@ -494,7 +494,7 @@ bool GpuGeometryVisibility::MeshletQueueStorageWords(std::uint64_t outputWords, 
     {
         return false;
     }
-    const auto words = outputWords + kWorkRingHeaderWords + kWorkRingSlots;
+    const auto words = outputWords + kWorkQueueWords;
     if (words * sizeof(std::uint32_t) + bins * sizeof(RHIDrawIndexedIndirectArguments) > budget)
     {
         return false;

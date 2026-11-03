@@ -39,7 +39,7 @@ struct GpuGeometryVisibility::SharedBatch
     RHIBindingTable outputs, vertices, topologies, ids, arguments, first;
     ce::fixed_array<own::shared_owner<const GpuGeometryOcclusion::Pyramid>, kSharedViewCapacity> pyramids;
     own::shared_owner<const LX::Runtime::ComputeGeneration> reset, cull, count, finalize, scatter;
-    static constexpr std::uint64_t kQueueBytes = (kWorkRingHeaderWords + kWorkRingSlots) * sizeof(std::uint32_t);
+    static constexpr std::uint64_t kQueueBytes = kWorkQueueWords * sizeof(std::uint32_t);
     ~SharedBatch()
     {
         // Every contributing frame is retained by its upload transaction until
@@ -419,7 +419,7 @@ own::shared_owner<GpuGeometryVisibility::SharedBatch> GpuGeometryVisibility::Fra
     {
         throw std::runtime_error(error);
     }
-    const RHIBindingDesc outputs[]{RHIBindingDesc::UavBuffer(batch->queue, kWorkRingHeaderWords + kWorkRingSlots, 4),
+    const RHIBindingDesc outputs[]{RHIBindingDesc::UavBuffer(batch->queue, kWorkQueueWords, 4),
                                    arguments.front()};
     {
         // CPU 배열 조립과 descriptor 테이블 생성은 같은 Declare 안에서도 별도 비용이다.

@@ -316,21 +316,59 @@ uint MeshletRingCapacity()
     return 256u;
 #endif
 }
-uint MeshletClaimWork(uint queue)
+// 인스턴스 admission 영역은 고정 256-slot ring 할당 뒤에 놓는다. stress 용량과 무관하다.
+// words: bin claim cursor, admitted bins, reserved survivors, survivor partition cursor,
+// 이후 survivor 목록(bin + 1, 0은 아직 게시 전). 각 bin은 프레임당 한 번만 판정한다.
+uint MeshletAdmissionBase(uint queue)
 {
-    uint ticket;
-    InterlockedAdd(geometryVisibleIds[queue + 6u], 0u, ticket);
-    [loop] while (ticket < geometryVisibilityBinCount * 16u)
+    return queue + 16u + 256u;
+}
+// CPU partition oracle와 같은 규칙으로 비어 있지 않은 초기 subdivision 수를 센다.
+uint MeshletNonemptyPartitions(uint bin, uint workerWidth)
+{
+    const uint meshlets = geometryVisibilityBins[bin].indexCount;
+    if (meshlets == 0u)
     {
-        uint observed;
-        InterlockedCompareExchange(geometryVisibleIds[queue + 6u], ticket, ticket + 1u, observed);
-        if (observed == ticket)
-        {
-            return ticket;
-        }
-        ticket = observed;
+        return 0u;
     }
-    return 0xffffffffu;
+    return meshlets < workerWidth * 16u ? (meshlets + workerWidth - 1u) / workerWidth : 16u;
+}
+// header word 6은 admission이 bin마다 16을 한 번에 정산해 binCount * 16에서 끝난다.
+// 모든 판정이 끝난 뒤에만 claim하므로 survivor 수가 확정되어 있고, 각 항목은 판정 완료
+// 수보다 먼저 게시된다. claim은 CAS 재시도 없이 cursor 하나를 더하는 것으로 끝난다.
+// 반환값: partition, kMeshletClaimRetry(판정 진행 중), kMeshletClaimExhausted(더 없음).
+static const uint kMeshletClaimRetry = 0xffffffffu;
+static const uint kMeshletClaimExhausted = 0xfffffffeu;
+uint MeshletClaimWork(uint queue, inout uint survivorPartitions)
+{
+    const uint admission = MeshletAdmissionBase(queue);
+    if (survivorPartitions == kMeshletClaimRetry)
+    {
+        uint judged;
+        InterlockedAdd(geometryVisibleIds[admission + 1u], 0u, judged);
+        if (judged < geometryVisibilityBinCount)
+        {
+            return kMeshletClaimRetry;
+        }
+        uint survivors;
+        InterlockedAdd(geometryVisibleIds[admission + 2u], 0u, survivors);
+        survivorPartitions = survivors * 16u;
+    }
+    uint ticket;
+    InterlockedAdd(geometryVisibleIds[admission + 3u], 1u, ticket);
+    if (ticket >= survivorPartitions)
+    {
+        return kMeshletClaimExhausted;
+    }
+    uint entry;
+    InterlockedAdd(geometryVisibleIds[admission + 4u + ticket / 16u], 0u, entry);
+    if (entry == 0u || entry > geometryVisibilityBinCount)
+    {
+        // 판정 완료 뒤에도 비어 있으면 게시 계약 위반이다. 결과를 버리지 않고 fault로 남긴다.
+        InterlockedOr(geometryVisibleIds[queue + 2u], 4u);
+        return kMeshletClaimExhausted;
+    }
+    return (entry - 1u) * 16u + (ticket & 15u);
 }
 
 void GeometryGroupReset(uint bin, uint lane);
@@ -367,7 +405,12 @@ void ShadowMeshletResetCS(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
             {
                 geometryVisibleIds[queue + 16u + slot] = 0u;
             }
+            [unroll] for (uint word = 0u; word < 4u; ++word)
+            {
+                geometryVisibleIds[MeshletAdmissionBase(queue) + word] = 0u;
+            }
         }
+        geometryVisibleIds[MeshletAdmissionBase(queue) + 4u + bin] = 0u;
     }
 }
 
@@ -656,6 +699,14 @@ void GeometryGroupReset(uint bin, uint lane)
         if (lane < 16u) geometryVisibleIds[queue + lane] = lane == 9u ? MeshletRingCapacity() : 0u;
         for (uint slot = lane; slot < MeshletRingCapacity(); slot += 64u)
             geometryVisibleIds[queue + 16u + slot] = 0u;
+        if (lane < 4u)
+        {
+            geometryVisibleIds[MeshletAdmissionBase(queue) + lane] = 0u;
+        }
+    }
+    if (lane == 0u && MeshletUsesWorkQueue())
+    {
+        geometryVisibleIds[MeshletAdmissionBase(MeshletWorkQueueBase()) + 4u + bin] = 0u;
     }
     // Clear before the cull dispatch, not in a producer immediately before a
     // ring CAS: the ring publishes only its atomic job word, not other payload.
@@ -931,6 +982,9 @@ void ShadowMeshletCullCS(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
     uint sourceRemaining = 0u;
     uint iteration = 0u;
     bool producerLease = false;
+    bool admissionExhausted = false;
+    bool claimsExhausted = false;
+    uint survivorPartitions = kMeshletClaimRetry;
     [loop] while (true)
     {
         uint completed = 0u;
@@ -951,7 +1005,7 @@ void ShadowMeshletCullCS(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
         queued = WaveReadLaneFirst(queued);
         producers = WaveReadLaneFirst(producers);
         if (!producerLease && sourceRemaining == 0u && !WaveActiveAnyTrue(pending != 0u) &&
-            partitions == geometryVisibilityBinCount * 16u && queued == 0u && producers == 0u)
+            claimsExhausted && partitions == geometryVisibilityBinCount * 16u && queued == 0u && producers == 0u)
         {
             // A gathered job finishes in this wave before the next iteration.
             // Other consumers finish their own jobs before exiting as well.
@@ -965,22 +1019,80 @@ void ShadowMeshletCullCS(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
             // A wave acquires one of sixteen logical subdivisions per bin.
             // Use the published RE subdivision formula, including small inputs
             // and the final subdivision's integer-division remainder.
-            if (partitions < geometryVisibilityBinCount * 16u &&
-                !WaveActiveAnyTrue(pending != 0u) && sourceRemaining == 0u)
+            const uint admission = MeshletAdmissionBase(queue);
+            uint admissionCursor = geometryVisibilityBinCount;
+            const bool idle = !producerLease && !WaveActiveAnyTrue(pending != 0u) && sourceRemaining == 0u;
+            if (idle && !admissionExhausted)
             {
-                uint partition = 0xffffffffu;
+                if (WaveIsFirstLane())
+                {
+                    InterlockedAdd(geometryVisibleIds[admission], 0u, admissionCursor);
+                }
+                admissionCursor = WaveReadLaneFirst(admissionCursor);
+                // 커서는 단조 증가하므로 한 번 소진을 본 wave는 다시 읽지 않는다.
+                admissionExhausted = admissionCursor >= geometryVisibilityBinCount;
+            }
+            if (idle && !admissionExhausted)
+            {
+                // Front stage: 한 wave가 lane마다 인스턴스 하나를 판정한다. 살아남은 bin만
+                // survivor 목록에 게시하고, 거절된 bin은 partition claim과 HZB 재판정을 하지 않는다.
+                uint firstBin = 0u;
+                if (WaveIsFirstLane())
+                {
+                    InterlockedAdd(geometryVisibleIds[admission], workerWidth, firstBin);
+                }
+                const uint bin = WaveReadLaneFirst(firstBin) + workerLane;
+                const bool owned = bin < geometryVisibilityBinCount;
+                const bool admitted = owned && GeometryInstanceAdmitted(bin);
+                const uint nonempty = owned ? MeshletNonemptyPartitions(bin, workerWidth) : 0u;
+                const uint nonemptyTotal = WaveActiveSum(nonempty);
+                const uint rejectedTotal = WaveActiveSum(owned && !admitted ? nonempty : 0u);
+                const uint ownedBins = WaveActiveCountBits(owned);
+                const uint survivors = WaveActiveCountBits(admitted);
+                const uint rank = WavePrefixCountBits(admitted);
+                uint survivorBase = 0u;
+                if (WaveIsFirstLane() && survivors != 0u)
+                {
+                    InterlockedAdd(geometryVisibleIds[admission + 2u], survivors, survivorBase);
+                }
+                survivorBase = WaveReadLaneFirst(survivorBase);
+                if (admitted)
+                {
+                    uint previous;
+                    InterlockedExchange(geometryVisibleIds[admission + 4u + survivorBase + rank], bin + 1u, previous);
+                }
+                // survivor 항목과 정산이 판정 완료 수보다 먼저 보이게 한다.
+                DeviceMemoryBarrier();
+                if (WaveIsFirstLane())
+                {
+                    InterlockedAdd(geometryVisibleIds[queue + 10u], nonemptyTotal);
+                    InterlockedAdd(geometryVisibleIds[queue + 15u], rejectedTotal);
+                    // 모든 bin의 16개 partition을 여기서 정산한다. 종료 조건의 값은 그대로다.
+                    InterlockedAdd(geometryVisibleIds[queue + 6u], ownedBins * 16u);
+                }
+                DeviceMemoryBarrier();
+                if (WaveIsFirstLane())
+                {
+                    InterlockedAdd(geometryVisibleIds[admission + 1u], ownedBins);
+                }
+            }
+            else if (idle && admissionExhausted && !claimsExhausted)
+            {
+                uint partition = kMeshletClaimRetry;
                 if (WaveIsFirstLane())
                 {
                     InterlockedAdd(geometryVisibleIds[queue + 13u], 1u);
-                    partition = MeshletClaimWork(queue);
+                    partition = MeshletClaimWork(queue, survivorPartitions);
                 }
                 partition = WaveReadLaneFirst(partition);
-                producerLease = partition != 0xffffffffu;
+                survivorPartitions = WaveReadLaneFirst(survivorPartitions);
+                producerLease = partition < kMeshletClaimExhausted;
+                claimsExhausted = partition == kMeshletClaimExhausted;
                 if (!producerLease && WaveIsFirstLane())
                 {
                     InterlockedAdd(geometryVisibleIds[queue + 13u], 0xffffffffu);
                 }
-                if (partition != 0xffffffffu)
+                if (producerLease)
                 {
                     sourceBin = partition / 16u;
                     const uint subdivision = partition & 15u;
@@ -996,23 +1108,7 @@ void ShadowMeshletCullCS(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
                         sourceOffset = workerWidth * subdivision;
                         sourceRemaining = min(meshlets > sourceOffset ? meshlets - sourceOffset : 0u, workerWidth);
                     }
-                    if (sourceRemaining != 0u)
-                    {
-                        uint admitted = 1u;
-                        if (WaveIsFirstLane())
-                        {
-                            InterlockedAdd(geometryVisibleIds[queue + 10u], 1u);
-                            admitted = uint(GeometryInstanceAdmitted(sourceBin));
-                            if (admitted == 0u)
-                            {
-                                InterlockedAdd(geometryVisibleIds[queue + 15u], 1u);
-                            }
-                        }
-                        if (WaveReadLaneFirst(admitted) == 0u)
-                        {
-                            sourceRemaining = 0u;
-                        }
-                    }
+                    // admission과 nonempty 집계는 front stage에서 끝났다.
                 }
             }
             if (!WaveActiveAnyTrue(pending != 0u) && sourceRemaining != 0u)

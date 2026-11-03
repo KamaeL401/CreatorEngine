@@ -4393,6 +4393,7 @@ void RunMeshletDispatchBoundaries(RecordingChangeDevice& device, ProbeRoots& roo
 }
 
 #include "support/MeshletBatchDispatchProbe.inl"
+#include "support/InstanceAdmissionBench.inl"
 #include "support/AtomicReductionProbe.inl"
 #include "support/GeometryAccessProbe.inl"
 #include "support/QuantizedGeometryProbe.inl"
@@ -4695,6 +4696,7 @@ void Run(const std::filesystem::path& root, std::string_view mode = {}, const st
     if (mode == "--quantized-geometry-only") { RunQuantizedGeometry(device, roots, pipelines, root); ShutdownNative(device, roots, pipelines, textures, pool); return; }
     if (mode == "--geometry-access-only") { RunGeometryAccess(device, roots, pipelines, root); ShutdownNative(device, roots, pipelines, textures, pool); return; }
     if (mode == "--meshlet-hzb-only") { RunMeshletHzb(device, roots, pipelines, root); ShutdownNative(device, roots, pipelines, textures, pool); return; }
+    if (mode == "--instance-admission-bench") { RunInstanceAdmissionBench(device, roots, pipelines); return; }
     if (mode == "--meshlet-dispatch-only")
     {
         RunMeshletDispatchBoundaries(device, roots, pipelines);
@@ -5370,7 +5372,7 @@ int main(int argc, char** argv)
                     std::string_view(argv[2]) == "--cluster-storage-only" ||
                     std::string_view(argv[2]) == "--quantized-geometry-only" ||
                     std::string_view(argv[2]) == "--geometry-access-only" ||
-                    std::string_view(argv[2]) == "--meshlet-dispatch-only" ||
+                    std::string_view(argv[2]) == "--meshlet-dispatch-only" || std::string_view(argv[2]) == "--instance-admission-bench" ||
                     std::string_view(argv[2]) == "--temporal-transmission-only" ||
                     std::string_view(argv[2]) == "--shadow-correctness-only" ||
                     std::string_view(argv[2]) == "--shadow-correctness-recreated" ||

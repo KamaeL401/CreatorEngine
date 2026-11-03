@@ -56,7 +56,7 @@ void RunMeshletBatchDispatch(RecordingChangeDevice& device, ProbeRoots& roots, P
         Check(stressCull[i].Create(pipelines, desc, std::move(shader.description), error), "Ring stress PSO " + error);
     }
     std::uint32_t checkedWords{};
-    constexpr std::uint64_t exactOutputWords = (32ull << 20) / 4 - 5 - GpuGeometryVisibility::kWorkRingHeaderWords - GpuGeometryVisibility::kWorkRingSlots;
+    constexpr std::uint64_t exactOutputWords = (32ull << 20) / 4 - 5 - GpuGeometryVisibility::kWorkQueueWords;
     Check(GpuGeometryVisibility::MeshletQueueStorageWords(exactOutputWords, 1, 1, checkedWords),
         "Queue and arguments exactly fit their byte budget");
     Check(!GpuGeometryVisibility::MeshletQueueStorageWords(exactOutputWords + 1, 1, 1, checkedWords) && checkedWords == 0,
@@ -161,7 +161,7 @@ void RunMeshletBatchDispatch(RecordingChangeDevice& device, ProbeRoots& roots, P
             std::array<uint32_t, 48> constants{};
             constants[24] = binCount; constants[25] = binCount; constants[27] = dynamic ? (route == 6 ? 0u : meshletJobs) : groupCount;
             constants[26] = dynamic ? GpuGeometryVisibility::kWaveWorkQueue : 0u;
-            const auto storageWords = outputCount + GpuGeometryVisibility::kWorkRingHeaderWords + GpuGeometryVisibility::kWorkRingSlots;
+            const auto storageWords = outputCount + GpuGeometryVisibility::kWorkQueueWords;
             const float one = 1.f;
             for (unsigned c = 0; c < 4; ++c) std::memcpy(&constants[28 + c * 5], &one, sizeof(one));
             constants[47] = 1;
@@ -281,6 +281,28 @@ void RunMeshletBatchDispatch(RecordingChangeDevice& device, ProbeRoots& roots, P
                 }
                 Check(queue[10] == nonempty, "GPU sixteen-way subdivision matches the independent CPU partition oracle");
                 Check(queue[15] == rejected, "Instance admission reports exactly the rejected source partitions");
+                {
+                    const auto* admission =
+                        queue + GpuGeometryVisibility::kWorkRingHeaderWords + GpuGeometryVisibility::kWorkRingSlots;
+                    uint32_t expectedSurvivors = 0;
+                    for (uint32_t bin = 0; bin < binCount; ++bin)
+                    {
+                        expectedSurvivors += instanceAdmission && bin % 3 == 2 ? 0u : 1u;
+                    }
+                    Check(admission[1] == binCount && admission[0] >= binCount,
+                          "Front stage judged every instance exactly once");
+                    Check(admission[2] == expectedSurvivors && admission[3] >= expectedSurvivors * 16u,
+                          "Only surviving instances published and claimed partitions");
+                    std::vector<bool> seen(binCount, false);
+                    for (uint32_t entry = 0; entry < admission[2]; ++entry)
+                    {
+                        const auto value = admission[4 + entry];
+                        Check(value != 0 && value <= binCount && !seen[value - 1] &&
+                                  !(instanceAdmission && (value - 1) % 3 == 2),
+                              "Survivor list holds unique admitted bins");
+                        seen[value - 1] = true;
+                    }
+                }
                 if (instanceAdmission)
                 {
                     ++instanceCases;
