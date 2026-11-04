@@ -35,21 +35,20 @@ void ClearPrimitiveCache(uint3 thread : SV_DispatchThreadID)
     }
 }
 
-LXPrimitiveCacheVertex LXPrimitiveCacheTransform(uint vertex, LXSceneGpuRecord record, float4x4 world)
+LXPrimitiveCacheVertex LXPrimitiveCacheTransform(uint vertex, LXSceneGpuRecord record, float4x4 world, out float previousZ)
 {
     // packet/record는 SV_GroupID와 selector만으로 결정되어 8x8 group 전체에 같다.
     // 주소가 서로 다른 pixel도 같은 geometry descriptor를 사용하므로 nonuniform이 아니다.
     const uint current = record.geometry.x;
     const uint previous = record.geometry.y;
     const uint topology = record.geometry.z;
-    LXPrimitiveCacheVertex result;
-    result.point = LXPrimitiveWorldPoint(
+    const LXSurfacePoint point = LXPrimitiveWorldPoint(
         MeteorGeometryPoint(lx_cacheVertices[current], lx_cacheTopology[topology], vertex), world);
-    result.rasterClip = mul(float4(result.point.position.xyz, 1), lx_cacheProjection);
     // 이전 pose를 object space에 보존한다. Temporal의 보간 후 world/projection 순서를 바꾸지 않는다.
-    result.previousPosition =
-        float4(MeteorGeometryPosition(lx_cacheVertices[previous], lx_cacheTopology[topology], vertex), 0);
-    return result;
+    const float3 previousPosition =
+        MeteorGeometryPosition(lx_cacheVertices[previous], lx_cacheTopology[topology], vertex).xyz;
+    previousZ = previousPosition.z;
+    return LXPrimitiveCachePack(point, mul(float4(point.position.xyz, 1), lx_cacheProjection), previousPosition);
 }
 
 groupshared uint lx_cacheTileAddresses[64];
@@ -113,9 +112,11 @@ void PopulatePrimitiveCache(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
                 LXLoadGeometryPrimitive(lx_cacheTopology[topology], descriptor, primitiveAddress & 127u);
             const float4x4 world = LXPrimitiveWorld(record, false);
             LXPrimitiveCacheTriangle result;
-            result.a = LXPrimitiveCacheTransform(primitive.vertices.x, record, world);
-            result.b = LXPrimitiveCacheTransform(primitive.vertices.y, record, world);
-            result.c = LXPrimitiveCacheTransform(primitive.vertices.z, record, world);
+            float3 previousZ;
+            result.a = LXPrimitiveCacheTransform(primitive.vertices.x, record, world, previousZ.x);
+            result.b = LXPrimitiveCacheTransform(primitive.vertices.y, record, world, previousZ.y);
+            result.c = LXPrimitiveCacheTransform(primitive.vertices.z, record, world, previousZ.z);
+            result.previousZ = float4(previousZ, 0);
             lx_cacheData[slot] = result;
             return;
         }

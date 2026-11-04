@@ -899,9 +899,9 @@ LXSceneVertex LXSceneReconstructAtSlot(float4 pixel, uint2 identity, out bool fr
     if (cacheSlot != LXPrimitiveCacheMiss)
     {
         const LXPrimitiveCacheTriangle cached = lx_primitiveCacheData[cacheSlot];
-        a = cached.a.point;
-        b = cached.b.point;
-        c = cached.c.point;
+        a = LXPrimitiveCachePoint(cached.a);
+        b = LXPrimitiveCachePoint(cached.b);
+        c = LXPrimitiveCachePoint(cached.c);
         ca = cached.a.rasterClip;
         cb = cached.b.rasterClip;
         cc = cached.c.rasterClip;
@@ -980,12 +980,12 @@ LXTemporalOutput LXSceneTemporalEvaluate(LXSceneVertex input, bool frontFace, ui
     if (cacheSlot != LXPrimitiveCacheMiss)
     {
         const LXPrimitiveCacheTriangle cached = lx_primitiveCacheData[cacheSlot];
-        a = cached.a.point.position.xyz;
-        b = cached.b.point.position.xyz;
-        c = cached.c.point.position.xyz;
-        previousA = cached.a.previousPosition.xyz;
-        previousB = cached.b.previousPosition.xyz;
-        previousC = cached.c.previousPosition.xyz;
+        a = cached.a.positionU.xyz;
+        b = cached.b.positionU.xyz;
+        c = cached.c.positionU.xyz;
+        previousA = LXPrimitiveCachePrevious(cached.a, cached.previousZ.x);
+        previousB = LXPrimitiveCachePrevious(cached.b, cached.previousZ.y);
+        previousC = LXPrimitiveCachePrevious(cached.c, cached.previousZ.z);
     }
     else
     {

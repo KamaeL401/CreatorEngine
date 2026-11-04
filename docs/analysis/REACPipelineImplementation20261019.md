@@ -138,7 +138,7 @@ key를 먼저 CAS하는 생산자와 pixel 소비자는 같은 dispatch 안에�
 
 ### 정밀도와 소비자
 
-한 primitive에 현재 월드 표면의 세 정점, 현재 raster clip, 이전 object-space 위치를 full float로 저장한다. 기존 homogeneous barycentric 복원, near-plane 처리, quad helper 미분값 계산과 Temporal의 이전 위치 보간 후 world/projection 적용 순서를 유지한다. REAC의 vertex당 16-byte 포맷과 동일하지 않다. 임의의 half/packed 정밀도를 도입해 영상·motion 오차를 늘리지 않는 초기 구현이며, 저장 형식 축소는 native 화질·대역폭 비교 이후의 별도 작업이다.
+한 primitive에 현재 월드 표면의 세 정점, 현재 raster clip, 이전 object-space 위치를 full float로 저장한다. 기존 homogeneous barycentric 복원, near-plane 처리, quad helper 미분값 계산과 Temporal의 이전 위치 보간 후 world/projection 적용 순서를 유지한다. REAC의 vertex당 16-byte 포맷과 동일하지 않다. 임의의 half/packed 정밀도를 도입해 영상·motion 오차를 늘리지 않는 초기 구현이며, 저장 형식 축소는 native 화질·대역폭 비교 이후의 별도 작업이다. 1차 축소로 소비자가 읽지 않는 w 성분과 `uvLod.zw`만 제거해 삼각형당 336 → 256 byte(float4 16개)로 줄였다. 이전 object 위치 x/y는 tangent/bitangent의 w에, z 세 개는 삼각형 공용 float4에 둔다. 저장 값은 모두 full float라 복원·motion 결과는 바뀌지 않는다.
 
 기본 `LXSceneGBufferPS`와 `LXSceneTemporalPS`는 cache 사용 여부를 compile-time false로 전달한다. opt-in은 별도 cooked `LXSceneCachedGBufferPS`와 `LXSceneCachedTemporalPS`를 선택한다. 상수 material fixture의 DXIL을 기준 master와 대조해 기본 entry의 t174/t175 및 추가 cache resource/query가 제거됨을 확인했다. 전체 정규화 IR은 wrapper의 출력 합류 등으로 동일하지 않으며, 실제 시간 동등성은 미측정이다. cache Temporal은 lookup 결과를 복원과 이전 위치 경로에 함께 넘겨 같은 pixel의 중복 hash 탐색을 피한다. 캐시 PSO는 봉인된 generation과 기존 PSO id를 확인해 재사용하며, 프레임의 Draw에 준비된 handle을 게시한다.
 
@@ -147,8 +147,8 @@ key를 먼저 CAS하는 생산자와 pixel 소비자는 같은 dispatch 안에�
 | 항목 | 비용 / 정책 |
 | --- | --- |
 | Key storage | 16,384 × 4 = 65,536 byte |
-| Triangle storage | 16,384 × 336 = 5,505,024 byte |
-| 합계 | 활성 뷰의 retained frame당 5,570,560 byte = 5.3125 MiB. allocator 정렬·상위 풀 예약량 별도. |
+| Triangle storage | 16,384 × 256 = 4,194,304 byte (패딩 제거 전 336 byte) |
+| 합계 | 활성 뷰의 retained frame당 4,259,840 byte = 4.0625 MiB. allocator 정렬·상위 풀 예약량 별도. |
 | Constants | 80 byte, 기존 upload allocator 정렬 적용 |
 | Descriptor | 기존 t170 table 4 → 6 SRV. table당 +2, material/legacy table을 모두 만드는 일반 뷰는 +4 descriptors. root DWORD 수는 유지. 기본 off도 이 비용은 존재. |
 | CPU 저장소 | frame은 고정 2-buffer 배열, 동적 declaration scratch와 PSO map은 resources owner가 용량/항목을 재사용. |

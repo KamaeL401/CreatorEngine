@@ -562,7 +562,7 @@ namespace
         const auto index = value.frame->materialPacketBindings.backend - 1;
         require(value.device.m_tableSizes[index] == 6 && value.device.m_tables[index][4].numElements == 1 &&
                     value.device.m_tables[index][5].numElements == 1 &&
-                    value.device.m_tables[index][5].structureByteStride == 336,
+                    value.device.m_tables[index][5].structureByteStride == material_graph::ScenePrimitiveCacheContract::kTriangleBytes,
                 "Disabled cache uses bounded fallback descriptors in existing table");
         RHIEncoder encoder;
         value.frame->BindReconstruction(encoder, value.frame->draws[0], {1, 1, 7}, {11});
