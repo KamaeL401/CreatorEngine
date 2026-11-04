@@ -277,6 +277,9 @@ void RunClusterLod(RecordingChangeDevice& device, ProbeRoots& roots, ProbePipeli
     Check(splitError > 0, "Fixture admits a mixed spatial cut");
     const auto bindPositions = positions;
     unsigned skinnedCoarseFrames{}, skinnedFineFrames{};
+    // Skinned repeat frames draw small opaque shadow meshlets in compute; the HW golden is the oracle.
+    unsigned shadowSoftwareFrames{}, shadowSoftwareMeshlets{}, shadowSoftwareCoverageMismatches{};
+    float shadowSoftwareMaximumError{};
     unsigned focusedDepthChecks{};
     double maximumDepthError{};
     for (uint32_t chunkSize : {64u, 1u << 20})
@@ -449,6 +452,8 @@ void RunClusterLod(RecordingChangeDevice& device, ProbeRoots& roots, ProbePipeli
                 hostBudget.clusterStreaming.uploadBytes =
                     iteration == 4 || iteration == 5 ? largestPage : archive->Bytes();
             }
+            const bool shadowSoftware = skinnedTest && repeat == 1;
+            hostBudget.m_shadowSoftwareRaster = shadowSoftware;
             const bool prepared = host.Prepare(context, input, {}, {}, {}, shadow, hostBudget, error, 0);
             Check(prepared, "Cluster prepare " + error);
             const auto table = host.FrameGeometry();
@@ -586,6 +591,21 @@ void RunClusterLod(RecordingChangeDevice& device, ProbeRoots& roots, ProbePipeli
                     }
                 },
                 true);
+            std::array<RHIReadback, 3> softwareCounts{};
+            for (unsigned cascade = 0; cascade < 3; ++cascade)
+            {
+                const auto software = host.ShadowSoftwareVisibility(cascade);
+                Check(shadowSoftware || !software, "Shadow software raster exists only when explicitly requested");
+                if (!software)
+                {
+                    continue;
+                }
+                Check(device.CreateBufferReadback(4, softwareCounts[cascade], error), "Shadow software count readback");
+                graph->AddPass("Probe.ShadowSoftware.Count",
+                               {{software->graphWork, RHIResourceState::CopySource, RGAccessMode::Read}},
+                               [software, r = softwareCounts[cascade]](const auto& e)
+                               { e.encoder->CopyBufferToReadback(r, software->work, 4, 4); }, true);
+            }
             const auto first = host.DeclareFirstCull(*graph, geo);
             const auto occ = host.DeclareOccluder(*graph, geo, first);
             const auto final = host.DeclareFinalCull(*graph, geo, occ);
@@ -786,6 +806,17 @@ void RunClusterLod(RecordingChangeDevice& device, ProbeRoots& roots, ProbePipeli
                 device.ReleaseReadback(queueRead);
             }
 
+            for (auto& count : softwareCounts)
+            {
+                if (count.buffer.IsValid())
+                {
+                    RHIReadbackImage words;
+                    Check(device.MapReadback(count, words, error), "Shadow software count map");
+                    shadowSoftwareMeshlets += words.Elements<std::uint32_t>()[0];
+                    device.ReleaseReadback(count);
+                }
+            }
+            shadowSoftwareFrames += shadowSoftware;
             RHIReadbackImage shadowImage;
             Check(device.MapReadback(shadowPixels, shadowImage, error), "Shadow cache pixel map");
             if (!repeat || (streamingTest && !sameResident))
@@ -803,6 +834,21 @@ void RunClusterLod(RecordingChangeDevice& device, ProbeRoots& roots, ProbePipeli
                         if (!repeat || (streamingTest && !sameResident))
                         {
                             shadowGolden.push_back(bits);
+                        }
+                        else if (shadowSoftware)
+                        {
+                            // HW and SW raster share coverage rules; depth differs only by interpolation rounding.
+                            const float golden = std::bit_cast<float>(shadowGolden.at(pixelIndex));
+                            const float actual = std::bit_cast<float>(bits);
+                            if ((golden == 1.f) != (actual == 1.f))
+                            {
+                                ++shadowSoftwareCoverageMismatches;
+                            }
+                            else
+                            {
+                                shadowSoftwareMaximumError =
+                                    (std::max)(shadowSoftwareMaximumError, std::abs(golden - actual));
+                            }
                         }
                         else
                         {
@@ -1209,6 +1255,12 @@ void RunClusterLod(RecordingChangeDevice& device, ProbeRoots& roots, ProbePipeli
         std::cout << "METEOR_SKIN_DEPTH_REGRESSION_OK focusedPixels=" << focusedDepthChecks
                   << " pixels=" << pixelChecks << " maximumError=" << maximumDepthError
                   << " tolerance=0.00003 auditMode=" << visibilityAuditMode << '\n';
+        Check(shadowSoftwareFrames > 0 && shadowSoftwareMeshlets > 0, "Skinned shadow frames exercise software raster");
+        Check(shadowSoftwareCoverageMismatches == 0, "Software shadow raster keeps the hardware coverage");
+        Check(shadowSoftwareMaximumError <= 3e-5f, "Software shadow depth matches hardware within tolerance");
+        std::cout << "METEOR_SHADOW_SOFTWARE_RASTER_OK frames=" << shadowSoftwareFrames
+                  << " meshlets=" << shadowSoftwareMeshlets << " maximumError=" << shadowSoftwareMaximumError
+                  << " tolerance=0.00003\n";
         std::cout << "METEOR_SKINNED_COARSE_SCENE_OK frames=" << frames
                   << " poses=2 partitions=2 coarseFrames=" << skinnedCoarseFrames << " fineFrames=" << skinnedFineFrames
                   << " pixels=" << pixelChecks << " validation=0\n";

@@ -92,10 +92,14 @@ struct SceneHost::ShadowRasterStage
 {
     ce::fixed_array<own::shared_owner<const IndirectMaterialBatch>, 3> shadowCommands;
     own::shared_owner<const LX::Runtime::GraphicsGeneration> merge;
+    // opt-in SW raster: 작은 opaque meshlet을 cascade별 atomic depth로 그리고 merge한다.
+    ce::fixed_array<own::shared_owner<const SceneHybridVisibility>, 3> software;
+    ce::fixed_array<RHIBindingTable, 3> softwareRoutes;
     mutable RGHandle output;
     static RGHandle Draw(const own::shared_owner<const Frame>& frame, EnhancedRenderGraph& graph,
                          const own::shared_owner<const IndirectMaterialBatch>& commands, RGHandle depth,
-                         unsigned cascade, unsigned slice, bool staticCasters, bool count, const std::string& name);
+                         unsigned cascade, unsigned slice, bool staticCasters, bool count, const std::string& name,
+                         const SceneHybridVisibility* software = nullptr, RHIBindingTable routes = {});
     RGHandle Declare(const own::shared_owner<const Frame>& frame, EnhancedRenderGraph& graph,
                      const SceneShadowResources& cache, const SceneShadowResources& lists, RGHandle shadowMap) const;
 };

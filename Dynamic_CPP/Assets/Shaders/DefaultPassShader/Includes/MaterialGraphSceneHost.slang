@@ -477,15 +477,19 @@ void LXSceneShadowMS(uint3 group : SV_GroupID, uint lane : SV_GroupIndex,
     const uint work = uint(flatWork);
     const uint4 range = lx_scenePacketRanges[lx_packetSelector.x];
     const bool validWork = flatWork < range.y;
-    uint record = 0u;
+    uint record = 0u, enabled = 0u;
     LXMeshletDescriptor descriptor = (LXMeshletDescriptor)0;
     if (validWork)
     {
         const uint2 packet = lx_scenePackets[range.x + work];
         record = packet.x;
         descriptor = LXSceneMeshlet(record, packet.y);
+        // Software shadow raster binds its cascade routes; other shadow passes bind
+        // a one-element table, so every meshlet stays on hardware.
+        uint routeCount, routeStride;
+        lx_rasterRoutes.GetDimensions(routeCount, routeStride);
+        enabled = uint(routeCount < 2u || lx_rasterRoutes[(LXSceneIdentity(record).y - 1u) / 128u + packet.y] != 2u);
     }
-    const uint enabled = uint(validWork);
     const uint vertexCount = descriptor.vertexCount * enabled;
     const uint triangleCount = descriptor.triangleCount * enabled;
     SetMeshOutputCounts(vertexCount, triangleCount);

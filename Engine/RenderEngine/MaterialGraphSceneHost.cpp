@@ -527,6 +527,7 @@ namespace material_graph
         // Host slots recorded while building the root layout below; never recomputed from flags.
         uint32_t decalRoot{}, forwardLightsRoot{}, visibleOwnerRoot{}, specialEffectsRoot{};
         uint32_t shadowViewRoot{5};
+        uint32_t shadowRouteRoot{};
         PacketRoots packetRoots, shadowPacketRoots;
         bool meshEnabled{};
         bool hasSurface{}, hasVolume{};
@@ -785,6 +786,8 @@ namespace material_graph
         own::shared_owner<const ScenePrimitiveCacheFrame> m_primitiveCache;
         ce::engine_ordered_map<const IndirectMaterialBatch*, RHIBindingTable> packetBindings;
         RHIBindingTable materialPacketBindings, legacyPacketBindings;
+        // 한 원소 route table: SW shadow raster가 없는 shadow pass는 모든 meshlet을 HW로 그린다.
+        RHIBindingTable shadowHardwareRoutes;
         IRenderDeviceServices* device{};
         std::uint64_t recording{}, descriptors{};
         own::shared_owner<const SceneViewInput> input;
@@ -1484,6 +1487,8 @@ namespace material_graph
                                                                        RHILayout::Srv(157),
                                                                        RHILayout::Srv(158, RHIShaderVisibility::All),
                                                                        RHILayout::Cbv(0, RHIShaderVisibility::All)};
+                        candidate->shadowRouteRoot = static_cast<uint32_t>(shadowHost.size());
+                        shadowHost.push_back(RHILayout::SrvBufferTable(1, 161));
                         appendPacketLayout(shadowHost, candidate->shadowPacketRoots);
                         if (!CreatePassLayout(*context.rootSignatures, layout, shadowHost, {}, false,
                                               candidate->shadowLayout, error))
@@ -2089,6 +2094,83 @@ namespace material_graph
             }
         }
         error.clear();
+        return true;
+    }
+
+    // 동적 caster의 최종 목록 중 opaque 작은 meshlet을 cascade별 compute raster로 보낸다.
+    // 다른 shadow pass는 한 원소 route table을 받아 모든 meshlet을 HW로 그린다.
+    bool SceneHost::PrepareShadowSoftwareRaster(Frame& candidate, const EnhancedFrameContext& context,
+                                                const EnhancedShadowData& shadow, const SceneHostBudget& budget,
+                                                std::string& error)
+    {
+        auto& stage = candidate.shadowRasterStage;
+        stage.software = {};
+        stage.softwareRoutes = {};
+        const RHIBindingDesc hardwareRoutes[]{
+            RHIBindingDesc::SrvBuffer(candidate.sceneData->materialBuffer->Buffer(), 1, sizeof(uint32_t))};
+        candidate.shadowHardwareRoutes = device_->CreateBindings(hardwareRoutes);
+        if (!candidate.shadowHardwareRoutes.IsValid())
+        {
+            error = "METEOR shadow route table allocation failed.";
+            return false;
+        }
+        const auto& geometry = candidate.geometryStage.geometryTable;
+        // GetDimensions가 한 원소 fallback과 구분하도록 meshlet이 둘 이상이어야 한다.
+        if (!budget.m_shadowSoftwareRaster || !geometry || geometry->nextPrimitiveAddress < 257 ||
+            !device_->GetAtomicCapabilities().bufferInt64Min)
+        {
+            return true;
+        }
+        auto shadowContext = context;
+        shadowContext.width = shadowContext.height = candidate.shadowExtent;
+        shadowContext.displayWidth = shadowContext.displayHeight = candidate.shadowExtent;
+        const SceneHybridVisibility* shared{};
+        for (unsigned cascade = 0; cascade < 3; ++cascade)
+        {
+            const auto& list = candidate.shadowFinalCullStage.meshlets[cascade];
+            if (!list)
+            {
+                continue;
+            }
+            auto hybrid = own::make_shared<SceneHybridVisibility>();
+            hybrid->name = "METEOR.Scene.Shadow.C" + std::to_string(cascade) + ".Software";
+            hybrid->depthOnly = true;
+            hybrid->geometry = geometry;
+            hybrid->pool = geometry->pool;
+            hybrid->visible = list;
+            hybrid->records.resize(geometry->records.size());
+            bool eligible{};
+            for (const auto& draw : candidate.shadowDraws)
+            {
+                if (!draw.shadowEnabled || draw.staticShadow || draw.shadowMeshletBin == UINT32_MAX)
+                {
+                    continue;
+                }
+                // 알파 coverage caster는 material PS가 필요하므로 HW에 남긴다. shadow는 cull none이다.
+                const bool opaque = (candidate.input->Draws()[draw.inputIndex].coverage.flags & 2u) == 0u;
+                hybrid->records[draw.geometryRecord] = {list->MeshletOutputOffset(draw.shadowMeshletBin),
+                                                        1u | (opaque ? 2u : 0u) | 4u, 0u, 0u};
+                eligible |= opaque;
+            }
+            if (!eligible)
+            {
+                continue;
+            }
+            if (!hybrid->Prepare(shadowContext, shadow.lightViewProjection[cascade], hybridPipelines_, error, shared))
+            {
+                return false;
+            }
+            const RHIBindingDesc routes[]{
+                RHIBindingDesc::SrvBuffer(hybrid->routes, hybrid->meshlets, sizeof(uint32_t))};
+            stage.softwareRoutes[cascade] = device_->CreateBindings(routes);
+            if (!stage.softwareRoutes[cascade].IsValid())
+            {
+                error = "METEOR shadow software route table allocation failed.";
+                return false;
+            }
+            shared = hybrid.operator->();
+            stage.software[cascade] = std::move(hybrid);
+        }
         return true;
     }
 
@@ -3601,6 +3683,10 @@ namespace material_graph
                     }
                 }
             }
+            if (candidate->shadow && !PrepareShadowSoftwareRaster(*candidate, context, shadow, budget, error))
+            {
+                return false;
+            }
             for (const bool staticCasters : {true, false})
             {
                 const auto shadowGroups =
@@ -4214,6 +4300,11 @@ namespace material_graph
     own::shared_owner<const SceneHybridVisibility> SceneHost::OccluderVisibility() const
     {
         return frame_ ? frame_->occluderStage.occluderVisibility : nullptr;
+    }
+
+    own::shared_owner<const SceneHybridVisibility> SceneHost::ShadowSoftwareVisibility(unsigned cascade) const
+    {
+        return frame_ && cascade < 3 ? frame_->shadowRasterStage.software[cascade] : nullptr;
     }
 
     RGHandle SceneHost::DeclareGeometry(EnhancedRenderGraph& graph) const

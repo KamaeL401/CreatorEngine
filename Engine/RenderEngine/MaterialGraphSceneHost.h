@@ -65,6 +65,8 @@ struct SceneHostBudget
     bool m_shadowDepthPrediction{};
     // 고정 cache의 추가 pass/메모리 비용은 네이티브 A/B로 수용하기 전까지 opt-in으로 둔다.
     bool m_primitiveCache{};
+    // 작은 opaque meshlet을 cascade별 compute raster로 그린다. 네이티브 A/B 전까지 opt-in.
+    bool m_shadowSoftwareRaster{};
 };
 
 struct SceneProgramStats
@@ -260,6 +262,7 @@ class SceneHost final : private IRHIUploadTransactionListener
     own::shared_owner<const SceneMaterialWork> MaterialWork() const;
     own::shared_owner<const SceneHybridVisibility> HybridVisibility() const;
     own::shared_owner<const SceneHybridVisibility> OccluderVisibility() const;
+    own::shared_owner<const SceneHybridVisibility> ShadowSoftwareVisibility(unsigned cascade) const;
     bool HasDraws() const;
     // Live callers provide the exact graph batch ticket; pending completion is
     // polled without waiting. An empty ticket requires prior successful CPU drain.
@@ -373,6 +376,9 @@ class SceneHost final : private IRHIUploadTransactionListener
     bool CommitSubmittedFrame(const own::shared_owner<const Frame>& frame, RHICompletionPoint completion,
                               std::string& error);
     void PollSubmittedFrames();
+    bool PrepareShadowSoftwareRaster(Frame& candidate, const EnhancedFrameContext& context,
+                                     const EnhancedShadowData& shadow, const SceneHostBudget& budget,
+                                     std::string& error);
     // One HW producer per hybrid stage: occluder (first list, depth commands)
     // or final surface (recovered union, surface commands).
     static void DeclareHardwareVisibility(EnhancedRenderGraph& graph, const own::shared_owner<const Frame>& frame,

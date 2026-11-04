@@ -1043,7 +1043,8 @@ namespace
                     .lookupApproximate = kLiveLookupApproximate,
                     .lookupRuntimeEvaluation = true,
                     .m_shadowDepthPrediction = meteorExperimentEnabled("CREATOR_METEOR_SHADOW_CAMERA_PREDICTION"),
-                    .m_primitiveCache = meteorExperimentEnabled("CREATOR_METEOR_PRIMITIVE_CACHE")},
+                    .m_primitiveCache = meteorExperimentEnabled("CREATOR_METEOR_PRIMITIVE_CACHE"),
+                    .m_shadowSoftwareRaster = meteorExperimentEnabled("CREATOR_METEOR_SHADOW_SOFTWARE_RASTER")},
                 error, pipeline.ibl.GetGeneration(), pipeline.ibl.GetImportanceMaps(), pipeline.ibl.GetSourceMap()))
         {
             preparationDeferred = pipeline.Execution().graphMaterials.PreparationDeferred();

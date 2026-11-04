@@ -39,7 +39,8 @@ RGHandle CreateShadowDepth(EnhancedRenderGraph& graph, unsigned extent, const st
 RGHandle SceneHost::ShadowRasterStage::Draw(const own::shared_owner<const Frame>& frame, EnhancedRenderGraph& graph,
                                             const own::shared_owner<const IndirectMaterialBatch>& commands,
                                             RGHandle depth, unsigned cascade, unsigned slice, bool staticCasters,
-                                            bool count, const std::string& name)
+                                            bool count, const std::string& name,
+                                            const SceneHybridVisibility* software, RHIBindingTable routes)
 {
     if (!commands)
     {
@@ -58,6 +59,11 @@ RGHandle SceneHost::ShadowRasterStage::Draw(const own::shared_owner<const Frame>
     uses.push_back({depth, RHIResourceState::DepthWrite, RGAccessMode::ReadWrite});
     commands->visibility->AddVisibleIdsRead(graph, uses);
     commands->AddRead(graph, uses, commands->GraphOutput(graph));
+    if (software)
+    {
+        // Classify가 쓴 route를 mesh shader가 읽는다. SW 대상 meshlet은 HW에서 빠진다.
+        uses.push_back({software->graphRoutes, RHIResourceState::ShaderResource, RGAccessMode::Read});
+    }
     frame->sceneData->AddRead(graph, uses);
     const auto readSetIndex = staticCasters ? 0u : 1u;
     auto& sharedReads = frame->m_shadowReadSets[readSetIndex];
@@ -82,8 +88,8 @@ RGHandle SceneHost::ShadowRasterStage::Draw(const own::shared_owner<const Frame>
     const auto bucketCount = static_cast<uint32_t>(commands->buckets.size());
     const auto pass = graph.AddSplitPass(
         name, uses,
-        [frame = frame, commands, depth, cascade, slice, count,
-         statisticsSlot](const auto& execution, uint32_t recordSlice, uint32_t sliceCount)
+        [frame = frame, commands, depth, cascade, slice, count, statisticsSlot,
+         routes = routes.IsValid() ? routes : frame->shadowHardwareRoutes](const auto& execution, uint32_t recordSlice, uint32_t sliceCount)
         {
             frame->CheckCurrent(execution.graph);
             auto& encoder = *execution.encoder;
@@ -123,6 +129,7 @@ RGHandle SceneHost::ShadowRasterStage::Draw(const own::shared_owner<const Frame>
                 }
                 frame->BindPacketResources(encoder, draw, frame->packetBindings.at(commands.operator->()),
                                            draw.program->shadowPacketRoots, cascade);
+                encoder.SetBindings(RHIBindPoint::Graphics, draw.program->shadowRouteRoot, routes);
                 commands->Draw(encoder, bucket, draw.program->shadowPacketRoots.selector);
                 if (count)
                 {
@@ -334,36 +341,54 @@ RGHandle SceneHost::ShadowRasterStage::Declare(const own::shared_owner<const Fra
                          "Shadow.Raster requires its final-list version.");
         }
         const auto name = "METEOR.Scene.Shadow.C" + std::to_string(cascade);
-        shadowMap = graph.Modify(shadowMap);
-        graph.AddPass(name + ".StaticMerge",
-                      {{cache[cascade], RHIResourceState::PixelShaderResource, RGAccessMode::Read},
-                       {shadowMap, RHIResourceState::DepthWrite, RGAccessMode::ReadWrite}},
-                      [frame = frame, pipeline = merge, source = cache[cascade], shadowMap, cascade](const auto& execution) {
-                          const auto texture = execution.ResolveHandle(shadowMap);
-                          const auto desc = frame->device->DescribeTexture(texture);
-                          if (desc.width != frame->shadowExtent || desc.height != frame->shadowExtent ||
-                              desc.depthOrArraySize != 3 || desc.format != RHIFormat::D32Float)
-                          {
-                              throw std::runtime_error("Shadow merge requires the sealed extent and three D32 slices.");
-                          }
-                          const auto depth = RHIDepthTargetDesc::DepthSlice(texture, RHIFormat::D32Float, cascade);
-                          const auto targets =
-                              frame->device->CreateRenderTargets(std::span<const RHITextureHandle>{}, &depth);
-                          const RHIBindingDesc input[]{RHIBindingDesc::SrvDepth(execution.ResolveHandle(source))};
-                          const auto bindings = frame->device->CreateBindings(input);
-                          if (!pipeline || !targets.IsValid() || !bindings.IsValid())
-                          {
-                              throw std::runtime_error("Shadow cache merge pipeline or bindings are unavailable.");
-                          }
-                          auto& encoder = *execution.encoder;
-                          encoder.BindRenderTargets(targets);
-                          encoder.SetViewportAndScissor(desc.width, desc.height);
-                          encoder.SetPrimitiveTopology(RHIPrimitiveTopology::TriangleList);
-                          encoder.SetPipeline(RHIBindPoint::Graphics, pipeline->pipeline.GetHandle());
-                          encoder.SetBindings(RHIBindPoint::Graphics, 0, bindings);
-                          encoder.Draw(3, 1);
-                      });
-        shadowMap = Draw(frame, graph, shadowCommands[cascade], shadowMap, cascade, cascade, false, true, name);
+        // Standard-Z Less merge: 더 가까운 기존 depth를 유지한다.
+        const auto mergeInto = [&](RGHandle source, const std::string& passName)
+        {
+            shadowMap = graph.Modify(shadowMap);
+            graph.AddPass(passName,
+                          {{source, RHIResourceState::PixelShaderResource, RGAccessMode::Read},
+                           {shadowMap, RHIResourceState::DepthWrite, RGAccessMode::ReadWrite}},
+                          [frame = frame, pipeline = merge, source, shadowMap, cascade](const auto& execution) {
+                              const auto texture = execution.ResolveHandle(shadowMap);
+                              const auto desc = frame->device->DescribeTexture(texture);
+                              if (desc.width != frame->shadowExtent || desc.height != frame->shadowExtent ||
+                                  desc.depthOrArraySize != 3 || desc.format != RHIFormat::D32Float)
+                              {
+                                  throw std::runtime_error("Shadow merge requires the sealed extent and three D32 slices.");
+                              }
+                              const auto depth = RHIDepthTargetDesc::DepthSlice(texture, RHIFormat::D32Float, cascade);
+                              const auto targets =
+                                  frame->device->CreateRenderTargets(std::span<const RHITextureHandle>{}, &depth);
+                              const RHIBindingDesc input[]{RHIBindingDesc::SrvDepth(execution.ResolveHandle(source))};
+                              const auto bindings = frame->device->CreateBindings(input);
+                              if (!pipeline || !targets.IsValid() || !bindings.IsValid())
+                              {
+                                  throw std::runtime_error("Shadow cache merge pipeline or bindings are unavailable.");
+                              }
+                              auto& encoder = *execution.encoder;
+                              encoder.BindRenderTargets(targets);
+                              encoder.SetViewportAndScissor(desc.width, desc.height);
+                              encoder.SetPrimitiveTopology(RHIPrimitiveTopology::TriangleList);
+                              encoder.SetPipeline(RHIBindPoint::Graphics, pipeline->pipeline.GetHandle());
+                              encoder.SetBindings(RHIBindPoint::Graphics, 0, bindings);
+                              encoder.Draw(3, 1);
+                          });
+        };
+        mergeInto(cache[cascade], name + ".StaticMerge");
+        const auto& software = this->software[cascade];
+        if (software)
+        {
+            software->Declare(graph, software);
+            software->DeclareSoftware(graph, software);
+        }
+        shadowMap = Draw(frame, graph, shadowCommands[cascade], shadowMap, cascade, cascade, false, true, name,
+                         software.operator->(), softwareRoutes[cascade]);
+        if (software)
+        {
+            const auto depth = software->DeclareDepthResolve(
+                graph, CreateShadowDepth(graph, frame->shadowExtent, name + ".Software.Depth"), software);
+            mergeInto(depth, name + ".SoftwareMerge");
+        }
     }
     output = shadowMap;
     return output;
