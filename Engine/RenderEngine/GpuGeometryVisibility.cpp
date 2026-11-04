@@ -1749,7 +1749,14 @@ void GpuGeometryVisibility::Frame::DeclareMeshletBatch(EnhancedRenderGraph& grap
                                                               ? owner->m_pyramid->Bindings(execution)
                                                               : RHIBindingTable{});
                           });
-        graph.DeclareComputeCompatible(pass);
+        if (MeteorAsyncComputeRequested())
+        {
+            graph.DeclareAsyncCompute(pass);
+        }
+        else
+        {
+            graph.DeclareComputeCompatible(pass);
+        }
         graph.DeclareRecordingIndependent(pass);
     };
     declare(".Reset", resetUses, MeshletStage::Reset);
@@ -1938,9 +1945,23 @@ void GpuGeometryVisibility::Frame::Declare(EnhancedRenderGraph& graph) const
                                         });
     // Candidates, bins and constants are sealed uploads. All mutable GPU
     // outputs and optional pyramid reads are represented by the usages above.
-    graph.DeclareComputeCompatible(resetPass);
+    if (MeteorAsyncComputeRequested())
+    {
+        graph.DeclareAsyncCompute(resetPass);
+    }
+    else
+    {
+        graph.DeclareComputeCompatible(resetPass);
+    }
     graph.DeclareRecordingIndependent(resetPass);
-    graph.DeclareComputeCompatible(cullPass);
+    if (MeteorAsyncComputeRequested())
+    {
+        graph.DeclareAsyncCompute(cullPass);
+    }
+    else
+    {
+        graph.DeclareComputeCompatible(cullPass);
+    }
     graph.DeclareRecordingIndependent(cullPass);
 }
 

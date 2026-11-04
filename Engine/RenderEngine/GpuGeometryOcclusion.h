@@ -16,6 +16,11 @@ import Creator.Core.Ownership;
 
 struct EnhancedFrameContext;
 
+// Opt-in CREATOR_METEOR_ASYNC_COMPUTE=1: METEOR culling and HZB passes request the
+// async compute queue. The graph keeps them on graphics unless queue mode 2 and
+// legal queue/state/aliasing admit it. Read once per process.
+bool MeteorAsyncComputeRequested();
+
 // Standard-Z pyramids. Persistent history is immutable and explicitly retained
 // by submitted frames; importing it creates a new recording-local view.
 class GpuGeometryOcclusion final

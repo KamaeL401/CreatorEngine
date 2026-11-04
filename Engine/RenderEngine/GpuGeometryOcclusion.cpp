@@ -481,7 +481,14 @@ void GpuGeometryOcclusion::Pyramid::Declare(EnhancedRenderGraph& graph, RGHandle
             }
         },
         bool(m_history), m_levelCount);
-    graph.DeclareComputeCompatible(buildPass);
+    if (MeteorAsyncComputeRequested())
+    {
+        graph.DeclareAsyncCompute(buildPass);
+    }
+    else
+    {
+        graph.DeclareComputeCompatible(buildPass);
+    }
     graph.DeclareRecordingIndependent(buildPass);
 }
 
@@ -526,4 +533,18 @@ void GpuGeometryOcclusion::ShutdownAfterIdle()
     m_nextDeclarationLayout = 0;
     m_build = {};
     m_device = nullptr;
+}
+
+bool MeteorAsyncComputeRequested()
+{
+    static const bool requested = []
+    {
+        char* value{};
+        size_t length{};
+        const bool enabled =
+            _dupenv_s(&value, &length, "CREATOR_METEOR_ASYNC_COMPUTE") == 0 && value && std::strcmp(value, "1") == 0;
+        std::free(value);
+        return enabled;
+    }();
+    return requested;
 }

@@ -4788,8 +4788,12 @@ namespace material_graph
         if (ticket.IsValid())
         {
             const auto identity = ticket.GetIdentity();
-            if (identity.frameId != frameId || identity.recordingId != frame_->recording ||
-                identity.completion.value != completion.value)
+            // The owned-queue path passes its frame tail ticket, which carries no
+            // recorded-batch identity. The exact recording/completion match above
+            // already binds it; the ticket then only tracks CPU submission.
+            const bool frameTail = !identity.frameId && !identity.recordingId && !identity.completion.value;
+            if (!frameTail && (identity.frameId != frameId || identity.recordingId != frame_->recording ||
+                               identity.completion.value != completion.value))
             {
                 return Fail(error, "METEOR Scene publication ticket must identify its exact recorded graph batch.");
             }
