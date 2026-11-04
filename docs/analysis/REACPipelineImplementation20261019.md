@@ -138,7 +138,7 @@ key를 먼저 CAS하는 생산자와 pixel 소비자는 같은 dispatch 안에�
 
 ### 정밀도와 소비자
 
-한 primitive에 현재 월드 표면의 세 정점, 현재 raster clip, 이전 object-space 위치를 full float로 저장한다. 기존 homogeneous barycentric 복원, near-plane 처리, quad helper 미분값 계산과 Temporal의 이전 위치 보간 후 world/projection 적용 순서를 유지한다. REAC의 vertex당 16-byte 포맷과 동일하지 않다. 임의의 half/packed 정밀도를 도입해 영상·motion 오차를 늘리지 않는 초기 구현이며, 저장 형식 축소는 native 화질·대역폭 비교 이후의 별도 작업이다. 1차 축소로 소비자가 읽지 않는 w 성분과 `uvLod.zw`만 제거해 삼각형당 336 → 256 byte(float4 16개)로 줄였다. 이전 object 위치 x/y는 tangent/bitangent의 w에, z 세 개는 삼각형 공용 float4에 둔다. 저장 값은 모두 full float라 복원·motion 결과는 바뀌지 않는다.
+한 primitive에 현재 월드 표면의 세 정점, 현재 raster clip, 이전 object-space 위치를 full float로 저장한다. 기존 homogeneous barycentric 복원, near-plane 처리, quad helper 미분값 계산과 Temporal의 이전 위치 보간 후 world/projection 적용 순서를 유지한다. REAC의 vertex당 16-byte 포맷과 동일하지 않다. 임의의 half/packed 정밀도를 도입해 영상·motion 오차를 늘리지 않는 초기 구현이며, 저장 형식 축소는 native 화질·대역폭 비교 이후의 별도 작업이다. 1차 축소(§10.3)로 소비자가 읽지 않는 w 성분과 `uvLod.zw`만 제거해 삼각형당 336 → 256 byte(float4 16개)로 줄였다. 이전 object 위치 x/y는 tangent/bitangent의 w에, z 세 개는 삼각형 공용 float4에 둔다. 저장 값은 모두 full float라 복원·motion 결과는 바뀌지 않는다.
 
 기본 `LXSceneGBufferPS`와 `LXSceneTemporalPS`는 cache 사용 여부를 compile-time false로 전달한다. opt-in은 별도 cooked `LXSceneCachedGBufferPS`와 `LXSceneCachedTemporalPS`를 선택한다. 상수 material fixture의 DXIL을 기준 master와 대조해 기본 entry의 t174/t175 및 추가 cache resource/query가 제거됨을 확인했다. 전체 정규화 IR은 wrapper의 출력 합류 등으로 동일하지 않으며, 실제 시간 동등성은 미측정이다. cache Temporal은 lookup 결과를 복원과 이전 위치 경로에 함께 넘겨 같은 pixel의 중복 hash 탐색을 피한다. 캐시 PSO는 봉인된 generation과 기존 PSO id를 확인해 재사용하며, 프레임의 Draw에 준비된 handle을 게시한다.
 
@@ -176,7 +176,7 @@ frustum과 LOD는 light projection/extent를 유지하고, 예측 HZB의 투영�
 
 예측은 첫 shadow 목록에만 적용한다. 첫 survivor는 최종 복구에서 유지되고, 첫 거절 대상은 현재 실제 light-space occluder HZB로 다시 검사한다. static shadow cache와 최종 light-space depth/history에 camera depth를 복사하지 않는다. 카메라와 광원에서 반대 가시성인 경우까지 포함해 이 복구 계약을 검증한다.
 
-이 구현은 **camera-space HZB를 직접 읽는 prediction-only 경로**다. REAC의 카메라 깊이를 64×64 light-space atlas에 재투영하는 생산자, 이전 ray-hit position의 주입, 그림자 software rasterizer는 추가하지 않았다. ray-hit 생산자나 history 수명 계약이 없는 상태에서 이름만 붙인 자원을 만들어 완료로 세지 않는다. 새 camera → shadow dependency가 병렬성을 줄일 가능성도 전체 GPU schedule에서 측정해야 한다.
+이 구현은 **camera-space HZB를 직접 읽는 prediction-only 경로**다. REAC의 카메라 깊이를 64×64 light-space atlas에 재투영하는 생산자와 이전 ray-hit position의 주입은 추가하지 않았다. 그림자 software rasterizer는 이후 opt-in으로 추가했다(§10.4). ray-hit 생산자나 history 수명 계약이 없는 상태에서 이름만 붙인 자원을 만들어 완료로 세지 않는다. 새 camera → shadow dependency가 병렬성을 줄일 가능성도 전체 GPU schedule에서 측정해야 한다.
 
 ## 6. 할당, 소유권과 컨벤션
 
@@ -225,7 +225,7 @@ Slang 2026.14, DXC 1.9.2607, SPIRV-Tools 2026.4를 사용했다. 도구의 출�
 
 추가한 coarse native probe는 normal/partial-wave의 16개 case로 empty/tail/skewed/4096 bins, 완전히 거절되는 partition, 기존 visible-ID/indirect/ring 종료 oracle를 검사하도록 했다. 기존 48개 dynamic ring case도 유지한다. 이 fixture의 경계는 compatibility/unskinned 입력에 수동으로 제공하므로 cooked CPU bounds 생산자와 GPU bone reduction을 end-to-end로 검증하는 범위는 아니다.
 
-shadow native probe에는 8개 prediction case와 missing depth 및 RG version·epoch 거부, retained-history 거부를 추가했다. 현재 CPU oracle의 성공과 native probe 미실행을 별도로 기록한다. cache의 전용 `--primitive-cache-only` mode는 기존 visibility reconstruction 32 frames와 temporal bucket 12 frames에 실제 `SceneHostBudget::m_primitiveCache=true`를 전달하도록 작성했다. Clear/Populate의 존재, packet 생성 및 Resolve와의 실행 순서, cache 두 버전의 Pixel SRV read를 compiled graph에서 확인한 뒤 기존 독립 pixel/motion oracle를 수행한다. 이 44 frames는 아직 실행된 결과가 아니다. live renderer 환경변수만으로 native probe의 기본 budget이 바뀐다고 가정하지 않는다.
+shadow native probe에는 8개 prediction case와 missing depth 및 RG version·epoch 거부, retained-history 거부를 추가했다. 현재 CPU oracle의 성공과 native probe 미실행을 별도로 기록한다. cache의 전용 `--primitive-cache-only` mode는 기존 visibility reconstruction 32 frames와 temporal bucket 12 frames에 실제 `SceneHostBudget::m_primitiveCache=true`를 전달하도록 작성했다. Clear/Populate의 존재, packet 생성 및 Resolve와의 실행 순서, cache 두 버전의 Pixel SRV read를 compiled graph에서 확인한 뒤 기존 독립 pixel/motion oracle를 수행한다. 이 44 frames는 2026-11-04에 실행해 통과했다(§10). live renderer 환경변수만으로 native probe의 기본 budget이 바뀐다고 가정하지 않는다.
 
 현재 RHI SPIR-V 옵션으로 baseline의 일부 subgroup capability 오류가 재현된다. 해당 오류를 없애려고 장치의 supportedOperations/stages 검증 없이 capability만 선언하지 않는다. 진단용 capability/profile로 컴파일돼도 생산 Vulkan 수용은 아니다. 기존 baseline에도 있는 오류와 이 PR의 새 오류는 비교 근거로 구분한다. include boundary 검사도 전체 통과가 아니다. 기준 master의 1,785개 source/project 파일 미러와 현재 코드에서 동일한 27개 상향 include 및 70개 물리 경계 부채가 보고됐으며, 추가 위반은 0건이다. allowlist를 수정하거나 기존 실패를 통과로 표시하지 않았다.
 
@@ -276,20 +276,96 @@ native에서는 `SceneHostIdentity` 41의 material 자산을 재쿠킹하고 다
 
 ## 9. 남은 후속 작업과 CPU 최적화의 관계
 
-| 항목 | 이 PR 이후 남는 일 | 판단 기준 |
+2026-11-04 갱신: 각 항목의 진행은 §10에 기록한다. 아래 "남는 일"은 그 이후 기준이다.
+
+| 항목 | 남는 일 | 판단 기준 |
 | --- | --- | --- |
 | CPU Prepare/Declare | 큰 Declare 병렬 분기를 실제로 활성화한 표본과 worker/core scaling 확보. Prepare의 작업량·wait/ready 분리. | 동일 Game view의 wall time과 전체 RenderLoop p50/p95. GPU 단계 단축으로 대체 해석하지 않음. |
-| 인스턴스 front stage | 별도 compacted instance survivor 목록, spatial/bone-local tighter bounds, first/recovery bounds 재사용의 손익. | 전부 보이는 장면의 Reset 비용까지 포함한 native A/B. |
-| 프리미티브 cache | 실제 hit/miss·hash 충돌·소형 삼각형·helper 비율, 압축/가변 용량/이전 위치 필요성. | 추가 producer와 읽기 대역폭까지 합한 순이익. |
-| Material packet 밀도 | 기존 8×8 record/tile의 record 중복, 64-entry page에 따른 shader 분할 계측. | 새 정렬 기능이 아니라 현행 패킷 밀도 개선으로 범위 한정. |
-| Shadow 확장 | light-space 재투영 atlas, 유효한 ray-hit 생산자/history, SW shadow raster 및 point/spot 지원. | offscreen/광원 이동/수직 공간에서 무누락, dependency 증가 포함 시간. |
-| Residency/LOD | active working set 초과 시 정책, 가변 heap, skinned coarse LOD의 변형 오차. | 상주 페이지 보호·완료 fence·장시간 스트레스. |
-| 멀티큐/aliasing | 동시 사용 계약, 장치별 비용 보정, 실제 overlap/대역폭 경쟁. | 예측 mode와 실제 queue 제출을 구분한 전체 프레임 측정. |
+| 인스턴스 front stage | 2단계 admission은 구현(§10.1). 남은 일: spatial/bone-local tighter bounds, first/recovery bounds 재사용, live 장면 A/B. | 전부 보이는 장면의 Reset 비용까지 포함한 native A/B. |
+| 프리미티브 cache | 무손실 패딩 제거로 336 → 256 byte(§10.3). 남은 일: hit/miss·hash 충돌 계측, 양자화 저장 형식, 가변 용량. | 추가 producer와 읽기 대역폭까지 합한 순이익. |
+| Material packet 밀도 | coverage rect 패킹 구현(§10.2). 남은 일: GPU 시간 A/B, 64-entry page에 따른 shader 분할 계측. | 새 정렬 기능이 아니라 현행 패킷 밀도 개선으로 범위 한정. |
+| Shadow 확장 | opt-in SW shadow raster 구현(§10.4). 남은 일: light-space 재투영 atlas, 유효한 ray-hit 생산자/history, point/spot 지원, SW raster 성능 A/B. | offscreen/광원 이동/수직 공간에서 무누락, dependency 증가 포함 시간. |
+| Residency/LOD | 예산 초과 시 breadth-first 정책 구현(§10.5). 남은 일: skinned coarse LOD의 변형 오차, 가변 heap 현황 확인(`METEOR_VARIABLE_SPARSE_POOL_OK` 존재), live 장면 장시간 스트레스. | 상주 페이지 보호·완료 fence·장시간 스트레스. |
+| 멀티큐/aliasing | METEOR culling async opt-in과 owned-queue 게시 수정(§10.6). 남은 일: GPU 작업이 큰 장면의 전체 프레임 A/B, CPU 비용(`-ProfileSeconds`), 장치별 비용 보정. | 예측 mode와 실제 queue 제출을 구분한 전체 프레임 측정. |
 | Vulkan | 현재 RHI capability/profile와 device feature admission 정합, native probe. | SPIR-V 진단 성공을 실제 장치 수용으로 올리지 않음. |
 
 이번 구현은 앞선 CPU 작업과 같은 렌더링 파이프라인을 대상으로 하는 후속 확장이다. 두 CPU scope의 내부 병렬 실행을 직접 끝냈다는 의미는 아니다. 특히 현재 기준선에서 CPU Prepare/Declare의 비중이 크므로, GPU 작업량을 줄인 뒤에도 CPU 전용 측정과 개선은 독립적인 수용 과제로 남는다.
 
-## 10. 게시한 코드의 고정 근거
+## 10. 2026-11-04 후속 구현과 native 실행 결과
+
+이 절은 Windows/MSVC 환경에서 실제로 빌드하고 실행한 결과다. 별도 표기가 없으면 Debug x64, `MaterialRasterSurfaceProbe`, `CREATOR_DX12_VALIDATION=gpu`이며 validation 오류는 0이다. §7의 "아직 수행하지 못한 검사" 중 `--primitive-cache-only`(surface 32 + temporal 12 frames)와 shadow native probe는 이번에 실행해 통과했다.
+
+| commit | 내용 |
+| --- | --- |
+| `3cec86c76` | 인스턴스 front stage |
+| `6b8764429` | material tile packet coverage rect |
+| `1d4c5a2f0` | primitive cache 256-byte 패킹 |
+| `f6ef7f55a` | opt-in SW shadow raster |
+| `b21c766eb` | breadth-first cluster residency |
+| `68541b3c5` | METEOR culling async opt-in, owned-queue 게시 수정 |
+
+### 10.1 인스턴스 front stage
+
+persistent meshlet cull의 work ring 뒤에 instance admission 영역(4 words + bin당 survivor entry)을 두었다. 각 lane이 bin 하나를 `GeometryInstanceAdmitted`로 판정해 survivor만 목록에 추가하고, 모든 bin의 판정이 끝난 뒤 add-only claim(`InterlockedAdd` 하나)으로 survivor partition을 나눈다. 처음 시도한 CAS claim은 visible 장면에서 1.7–3.7배 느려 폐기했다.
+
+Cull dispatch만의 D3D12 timestamp 중앙값(ms, wave32, `--instance-admission-bench`). baseline은 이전 셰이더다.
+
+| case | 4096 bins × 64 | 1024 bins × 512 |
+| --- | --- | --- |
+| 전부 visible | 14.68 → 0.94 | 2.90 → 0.53 |
+| 절반 frustum 밖 | 14.58 → 0.48 | 2.90 → 0.29 |
+| 90% frustum 밖 | 14.64 → 0.12 | 2.88 → 0.09 |
+| HZB occluded | 14.66 → 0.02 | 2.87 → 0.02 |
+
+visible meshlet 수는 baseline과 같다. `--meshlet-dispatch-only`, `--cluster-lod-only`, `--skinned-cluster-lod-only`, `--shadow-correctness-only`, `--lx-meshlet-only`가 통과했다. synthetic bench이며 live 장면 전체 프레임 개선으로 환산하지 않는다.
+
+### 10.2 Material packet 밀도
+
+tile packet word의 하위 24 bit는 8×8 tile index, 상위 8 bit는 record가 덮는 2-pixel 정렬 rect(first x/y, last x/y 각 2 bit)다. `LXSceneReconstructMS`는 tile 전체 대신 이 rect만 래스터한다. 24 bit index 때문에 view는 16384×16384 tile 공간으로 제한되고, Prepare가 초과를 거절한다. GPU packet은 rect를 포함해 CPU oracle과 정확히 일치한다.
+
+| fixture | packets | 래스터 pixel |
+| --- | --- | --- |
+| material bucket | 222 | 14,208 → 6,192 |
+| primitive cache / visibility | 304 | 19,456 → 9,144 |
+| HW visibility | 216 | 13,824 → 6,712 |
+
+GPU 시간 A/B는 미측정이다.
+
+### 10.3 Primitive cache 패킹
+
+정점당 position/uv, normal, tangent, bitangent, 이전 object x/y(64 byte)와 raster clip(16 byte)을 저장하고, 이전 object z 세 개는 삼각형 공용 float4(16 byte)에 둔다. 읽지 않는 w 성분과 `uvLod.zw`만 버렸으며 모든 값은 full float다. 삼각형당 336 → 256 byte, retained frame당 5.3125 → 4.0625 MiB다. `SceneHostIdentity`를 올려 이전 cooked shader를 재쿠킹한다. `--primitive-cache-only`, `--scene-only`, `--material-bucket-only`가 통과했다. 대역폭·시간 A/B는 미측정이고 `primitive_cache_lifetime_probe`는 재빌드하지 않았다.
+
+### 10.4 SW shadow raster (opt-in)
+
+cascade마다 기존 `SceneHybridVisibility`를 depth-only로 재사용한다. 동적 caster 중 opaque한 것의 meshlet이 8 pixel 이하이면 64-bit atomic min compute raster로 그린다. `LXSceneShadowMS`는 cascade route table(t161)로 SW 대상 meshlet을 건너뛰고, resolve한 depth는 static cache merge(depth Less)로 shadow map에 합친다. SW를 쓰지 않는 shadow pass는 원소 1개 route table을 받아 모든 meshlet을 HW로 그린다. 동적 caster는 masked와 skinned뿐이며, masked는 material PS가 필요하므로 실제 SW 대상은 skinned opaque caster다. 설정은 `SceneHostBudget::m_shadowSoftwareRaster` 또는 `CREATOR_METEOR_SHADOW_SOFTWARE_RASTER=1`이고 기본은 꺼짐이다.
+
+`--skinned-cluster-lod-only`는 같은 step의 반복 frame에서만 SW를 켜고 첫 HW frame을 oracle로 쓴다. SW frame 16개, SW meshlet 16개, coverage 불일치 0, depth 최대 오차 2.6e-6(허용 3e-5)이다. `--shadow-correctness-only`, `--cluster-lod-only`, `--hw-visibility-only`, `--scene-only`가 통과했다. `--scene-only`는 identity를 올린 직후 첫 실행에서 "Scene shader source publication failed"로 한 번 실패했고, 이후 두 번의 재실행은 통과했다. 원인은 확인하지 않았다. 성능 A/B는 미측정이다.
+
+### 10.5 Residency: 예산 초과 정책
+
+이전 정책은 요청마다 조상 chain을 끝까지 받아들여, 예산이 부족하면 앞선 요청 하나가 세밀한 LOD까지 쓰고 뒤 요청은 root에 머물렀다. `Stream::Prepare`는 이제 모든 요청의 깊이 d를 받아들인 뒤 d+1로 내려간다. 같은 깊이 안에서는 기존 우선순위(완료된 GPU feedback 먼저)를 유지한다. `ResidentSet::unmetRequests`는 coarser 조상에 머문 요청 수다. 제출한 snapshot 불변성과 완료 fence 계약, 뒤이은 LRU 보존은 바뀌지 않았다.
+
+`--cluster-storage-only`에 결정적 breadth-first case와 recording 4,000개 무작위 stress를 추가했다. stress는 예산·root 고정·조상 폐쇄·byte 합계·`unmetRequests`·이전 cut 불변성·동일 입력 수렴·breadth-first 순서를 매 recording 검사한다. 실행 분포는 예산 초과 1,443, 부분 깊이 661, 반복 입력 500이다. 정책 블록만 이전 코드로 되돌리면 결정적 case가 실패함을 확인했다. stress 단독의 이전 정책 판별력은 확인하지 않았다.
+
+### 10.6 Async compute: METEOR culling (opt-in)
+
+`CREATOR_METEOR_ASYNC_COMPUTE=1`이면 METEOR meshlet stage, reset/cull, HZB build가 `DeclareAsyncCompute`를 요청한다. 실제 compute 배치는 queue mode 2와 합법적 queue/state/aliasing 조건에서만 일어난다. 이 경로에서 owned-queue 제출이 METEOR 게시에 frame tail ticket(batch identity 0/0/0)을 넘겨 publication이 거절되던 기존 결함을 찾았다. 제품 async pass가 0개라 이전에는 이 경로를 타지 않았다. 바로 앞의 recording·completion·frameId 일치가 게시를 묶으므로, identity가 빈 ticket은 CPU 제출 추적에만 쓴다.
+
+Release, `measure-rg8-adoption.ps1`. 기본 장면 TestShadow가 저장소에 없어 `FT_Primitives`를 썼다.
+
+- capture-correctness: mode 2에서 compute batch 10개가 실행됐다. 출력 11종(depth, normal, baseColor, HDR, display 등)이 정방향·역방향 각 4 sample에서 mode 0/1과 bit 단위로 같다.
+- TimingOnly: 일반 frame 32개씩, GPU queue span p50(ms)이다.
+
+| | mode 0 | mode 2 |
+| --- | --- | --- |
+| env 끔, 정방향 | 2.81 | 4.00 |
+| env 끔, 역방향 | 2.76 | 2.63 |
+| env 켬, 정방향 | 3.73 | 3.78 (busy 3.01) |
+| env 켬, 역방향 | 3.14 | 3.77 (busy 2.98) |
+
+env와 무관한 mode 0끼리도 0.3–0.9 ms 차이가 나고, 같은 설정에서도 약 2.7/3.9 ms로 갈린다. 약 3 ms 장면에서 효과가 이 잡음보다 작아 개선을 판정하지 않는다. CPU 비용은 미측정이다. 결과물은 `Artifacts/meteor-async-20261104/`에 있다. 기본값은 꺼진 상태로 둔다.
+
+## 11. 게시한 코드의 고정 근거
 
 아래 링크는 구현 commit `deeaff2785fa059fe13e632ff934ce292ccf2801`에 고정한다. 실행한 모든 변경 파일의 SHA-256은 검증 JSON에 보존한다.
 
