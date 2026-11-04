@@ -1,5 +1,147 @@
 #include "OctahedralNormalProbe.inl"
 #include "SharedSparseStorageProbe.inl"
+// Long-run randomized requests and budgets over a four-level binary hierarchy.
+// Every cut stays closed and within budget, submitted cuts never change, constant
+// demand converges without churn, and an over-budget cut is breadth-first.
+void RunClusterResidencyStress(const own::shared_owner<const assets::cluster::Archive>& source)
+{
+    using namespace assets::cluster;
+    constexpr uint32_t kGroups = 15, kRoot = 14, kRecordings = 4000;
+    auto archive = own::make_shared<Archive>(*source);
+    archive->packets.clear();
+    for (uint32_t group = 0; group < kGroups; ++group)
+    {
+        archive->packets.push_back(source->packets[group & 1u]);
+    }
+    archive->packetSizes.clear();
+    archive->fileOffsets.clear();
+    archive->pageReader = {};
+    const uint64_t pageBytes = archive->packets[0].size();
+    Check(pageBytes == archive->packets[1].size(), "Stress pages share one size");
+    // Leaves 0..7, then 8..11, 12..13 and root 14; parents follow their children.
+    const auto parentOf = [](uint32_t group) -> uint32_t
+    {
+        return group < 8 ? 8 + group / 2 : group < 12 ? 12 + (group - 8) / 2 : group < kRoot ? kRoot : UINT32_MAX;
+    };
+    const auto depthOf = [&](uint32_t group)
+    {
+        uint32_t depth{};
+        for (auto g = parentOf(group); g != UINT32_MAX; g = parentOf(g))
+        {
+            ++depth;
+        }
+        return depth;
+    };
+    ce::dynamic_array<experiment::MeshClusterGroup> tree(kGroups);
+    for (uint32_t group = 0; group < kGroups; ++group)
+    {
+        tree[group].firstMeshlet = group;
+        tree[group].meshletCount = 1;
+        tree[group].parentGroup = parentOf(group);
+        tree[group].childGroup = tree[group].secondChild = UINT32_MAX;
+    }
+    Stream stream(archive, tree);
+    struct Retained
+    {
+        own::shared_owner<const ResidentSet> cut;
+        ce::dynamic_array<uint32_t> groups;
+        ce::dynamic_array<const void*> packets;
+    };
+    const auto capture = [](const own::shared_owner<const ResidentSet>& cut)
+    {
+        Retained retained{cut, cut->groups, {}};
+        for (const auto& packet : cut->packets)
+        {
+            retained.packets.push_back(packet.operator->());
+        }
+        return retained;
+    };
+    std::uint32_t random = 0x9e3779b9u;
+    const auto next = [&](uint32_t bound)
+    {
+        random = random * 1664525u + 1013904223u;
+        return (random >> 8) % bound;
+    };
+    Retained previous{};
+    unsigned overBudget{}, breadthChecks{}, stableRepeats{};
+    ce::dynamic_array<uint32_t> requests;
+    StreamBudget budget{};
+    for (uint32_t recording = 1; recording <= kRecordings; ++recording)
+    {
+        const bool repeat = recording > 1 && recording % 8 == 0;
+        if (!repeat)
+        {
+            requests.clear();
+            std::array<bool, kGroups> chosen{};
+            for (uint32_t count = 1 + next(6); count > 0; --count)
+            {
+                const auto group = next(kGroups);
+                if (!chosen[group])
+                {
+                    chosen[group] = true;
+                    requests.push_back(group);
+                }
+            }
+            const uint64_t residentPages = 1 + next(kGroups);
+            // Upload room covers the resident budget so every admitted group completes this recording.
+            budget = {residentPages * pageBytes, (residentPages + next(4)) * pageBytes};
+        }
+        const auto cut = stream.Prepare(recording, requests, budget);
+        if (repeat)
+        {
+            // Constant demand and budget: the previous cut is already the fixed point.
+            Check(cut->revision == previous.cut->revision && cut->groups == previous.groups,
+                  "Constant over-budget demand converges without residency churn");
+            ++stableRepeats;
+        }
+        Check(previous.cut == nullptr || (previous.cut->groups == previous.groups &&
+                                          std::ranges::equal(previous.cut->packets, previous.packets,
+                                                             [](const auto& a, const void* b)
+                                                             { return a.operator->() == b; })),
+              "A newer cut never mutates the submitted cut or its page owners");
+        Check(cut->bytes <= budget.residentBytes && cut->groups[kRoot], "Cut stays within budget with a pinned root");
+        uint64_t bytes{};
+        for (uint32_t group = 0; group < kGroups; ++group)
+        {
+            bytes += cut->packets[group] ? pageBytes : 0;
+            Check(!cut->groups[group] || (cut->packets[group] && (parentOf(group) == UINT32_MAX ||
+                                                                  cut->groups[parentOf(group)])),
+                  "Resident groups have their pages and resident ancestors");
+        }
+        Check(bytes == cut->bytes, "Cut bytes match its resident pages");
+        uint64_t unmet{};
+        uint32_t shallowestMissing = UINT32_MAX, deepestAdmitted{};
+        for (const auto request : requests)
+        {
+            unmet += !cut->groups[request];
+            for (auto g = request; g != UINT32_MAX; g = parentOf(g))
+            {
+                if (cut->groups[g])
+                {
+                    deepestAdmitted = (std::max)(deepestAdmitted, depthOf(g));
+                }
+                else
+                {
+                    shallowestMissing = (std::min)(shallowestMissing, depthOf(g));
+                }
+            }
+        }
+        Check(cut->unmetRequests == unmet, "Unmet request count matches the published cut");
+        if (shallowestMissing != UINT32_MAX)
+        {
+            // Equal pages: once a shallower requested group no longer fits, nothing deeper may.
+            Check(deepestAdmitted <= shallowestMissing, "Over-budget refinement is breadth-first");
+            ++overBudget;
+            breadthChecks += deepestAdmitted == shallowestMissing;
+        }
+        previous = capture(cut);
+    }
+    Check(overBudget > kRecordings / 4 && breadthChecks > 0 && stableRepeats > 0,
+          "Stress covers over-budget, partially refined and repeated demand");
+    std::cout << "METEOR_CLUSTER_RESIDENCY_STRESS_OK recordings=" << kRecordings << " overBudget=" << overBudget
+              << " partialDepth=" << breadthChecks << " stableRepeats=" << stableRepeats << '\n';
+}
+
 void RunClusterResidencyState(const own::shared_owner<const assets::cluster::Archive>& source)
 {
     using namespace assets::cluster;
@@ -54,6 +196,32 @@ void RunClusterResidencyState(const own::shared_owner<const assets::cluster::Arc
     const auto gpuPreferred = stream.Prepare(4,right,budget);
     Check(gpuPreferred->groups[0] && !gpuPreferred->groups[1] && stream.GpuFeedbackGroups() == 1,
         "Completed GPU demand takes priority over CPU prefetch under the same physical budget");
+    {
+        // Root 4 -> mids 2/3 -> leaves 0/1. Three pages fit: both mids, neither leaf.
+        auto wide = own::make_shared<Archive>(*archive);
+        wide->packets = {source->packets[0], source->packets[1], source->packets[0], source->packets[1],
+                         source->packets[0]};
+        ce::dynamic_array<experiment::MeshClusterGroup> tree(5);
+        for (uint32_t group = 0; group < 5; ++group)
+        {
+            tree[group].firstMeshlet = group;
+            tree[group].meshletCount = 1;
+            tree[group].childGroup = tree[group].secondChild = UINT32_MAX;
+        }
+        tree[0].parentGroup = 2;
+        tree[1].parentGroup = 3;
+        tree[2].parentGroup = tree[3].parentGroup = 4;
+        tree[4].parentGroup = UINT32_MAX;
+        Stream breadth(wide, tree);
+        const std::array<uint32_t, 2> leaves{0, 1};
+        const auto cut = breadth.Prepare(1, leaves, {pageBytes * 3, pageBytes * 3});
+        Check(cut->groups[4] && cut->groups[2] && cut->groups[3] && !cut->groups[0] && !cut->groups[1] &&
+                  cut->unmetRequests == 2 && cut->bytes == pageBytes * 3,
+              "Over-budget refinement is breadth-first: every request reaches its mid level before any leaf");
+        const auto roomy = breadth.Prepare(2, leaves, {pageBytes * 5, pageBytes * 5});
+        Check(roomy->groups[0] && roomy->groups[1] && roomy->unmetRequests == 0 && cut->groups[2] && !cut->groups[0],
+              "A sufficient budget meets every request without mutating the submitted cut");
+    }
     Stream duplicates(archive, groups);
     duplicates.Prepare(1, left, budget);
     const auto duplicateSealed = duplicates.Prepare(2, left, budget);
@@ -142,6 +310,7 @@ void RunClusterResidencyState(const own::shared_owner<const assets::cluster::Arc
     } while ((!ready->groups[0] || !ready->groups[1]) && std::chrono::steady_clock::now() < deadline);
     Check(ready->groups[0] && ready->groups[1] && ready->groups[2] && !pending->groups[0],
         "I/O recovery refines without mutating the old frame's cut");
+    RunClusterResidencyStress(source);
     std::cout << "METEOR_CLUSTER_RESIDENCY_OK root=1 refinement=1 eviction=1 partial=1 asyncFailure=1 asyncRecovery=1 sharedView=1 validation=0\n";
 }
 

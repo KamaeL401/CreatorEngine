@@ -104,6 +104,8 @@ namespace assets::cluster
     struct [[reflgen::runtime, reflgen::public_fields, reflgen::public_methods]] ResidentSet
     {
         uint64_t revision{}, bytes{}, uploadedBytes{}, evictions{}, readFailures{};
+        // Requests left at a coarser resident ancestor because the working set exceeded the budget.
+        uint64_t unmetRequests{};
         uint64_t residencyAlignment{1}, residentLimit{};
         ce::dynamic_array<uint32_t> groups;
         ce::dynamic_array<own::shared_owner<const ce::dynamic_array<std::byte>>> packets;
@@ -395,28 +397,44 @@ namespace assets::cluster
                     admit(i, true);
                 }
             }
-            // Service requests in view priority order, admitting their ancestor
-            // chain first. Keep recently used old groups only in remaining space.
+            // Over budget, refine breadth-first: every request's ancestor at depth d
+            // is admitted before any request's depth d+1, so one fine request cannot
+            // starve the others at their roots. View priority orders each depth.
+            // Keep recently used old groups only in remaining space.
             auto& chain = m_chain;
+            auto& candidates = m_candidates;
             chain.reserve(16);
-            for (auto request : std::span{m_pending})
+            candidates.clear();
+            for (uint32_t order = 0; order < m_pending.size(); ++order)
             {
                 chain.clear();
-                for (auto g = request; g != UINT32_MAX; g = m_groups[g].parentGroup)
+                for (auto g = m_pending[order]; g != UINT32_MAX; g = m_groups[g].parentGroup)
                 {
                     chain.push_back(g);
                 }
                 for (std::size_t index = chain.size(); index > 0; --index)
                 {
-                    const auto group = chain[index - 1];
-                    if (!next->groups[group])
-                    {
-                        admit(group, false);
-                    }
+                    candidates.push_back({uint32_t(chain.size() - index), order, chain[index - 1]});
                 }
+            }
+            std::stable_sort(candidates.begin(), candidates.end(),
+                             [](const auto& a, const auto& b) { return a[0] < b[0]; });
+            for (const auto& candidate : std::span{candidates})
+            {
+                if (!next->groups[candidate[2]])
+                {
+                    admit(candidate[2], false);
+                }
+            }
+            for (const auto request : std::span{m_pending})
+            {
                 if (next->groups[request])
                 {
                     m_lastUse[request] = ++m_clock;
+                }
+                else
+                {
+                    ++next->unmetRequests;
                 }
             }
             auto& retained = m_retained;
@@ -471,6 +489,8 @@ namespace assets::cluster
         // Mutex-owned scratch never escapes into immutable submitted ResidentSets.
         ce::dynamic_bitset m_pendingGroups, m_wantedPages, m_attempted;
         ce::dynamic_array<uint32_t> m_chain, m_retained;
+        // {depth, request order, group} for breadth-first admission.
+        ce::dynamic_array<ce::fixed_array<uint32_t, 3>> m_candidates;
         uint64_t m_clock{};
         own::shared_owner<const ResidentSet> m_current;
         uint64_t m_recording{};
