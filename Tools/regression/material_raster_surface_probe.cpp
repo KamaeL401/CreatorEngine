@@ -2237,6 +2237,8 @@ void RunGraphFailureCases(RecordingChangeDevice& device, ProbePool& pool, ProbeT
 
 unsigned sceneCompositionFrames{}, sceneCompositionPixels{}, sceneCompositionFailures{};
 std::uint64_t sceneLookupBaked{}, sceneLookupReused{};
+// Material tile packet density: packets and their rasterized coverage rectangles.
+std::uint64_t tilePacketCount{}, tileRectPixels{};
 unsigned sceneLookupFullFrames{}, sceneLookupFullPixels{}, sceneLookupMutationFrames{};
 // expanded == 5: a still view with the live split-sum lookup. Changed pixels take
 // the final approximation once; a still view reuses it and never re-integrates.
@@ -3587,20 +3589,30 @@ void RunSceneComposition(RecordingChangeDevice& device, ProbeRoots& roots, Probe
             for(uint32_t bucket=0; bucket<bucketRecords.size(); ++bucket)
                 Check(bucketRecords[bucket]==materialWork->buckets[bucket].count,
                     "Material bucket counts retain every source record exactly once");
-            std::vector<std::set<uint32_t>> expectedTiles(frameGeometry->records.size());
+            // Per record/tile covered pixel bounds: first x, first y, last x, last y.
+            std::vector<std::map<uint32_t,std::array<uint32_t,4>>> expectedTiles(frameGeometry->records.size());
             for (unsigned y=0; y<context.height; ++y) for (unsigned x=0; x<context.width; ++x) {
                 uint32_t record{};
                 std::memcpy(&record,mapped[5].data.data()+y*mapped[5].rowPitch+x*8,4);
                 record = frameGeometry->FindRecord(record);
                 Check(record<expectedTiles.size(), "Visibility tile owner is in frame");
-                if(record && gpuRecords[record].history[2]!=UINT32_MAX)
-                    expectedTiles[record].insert((y/8)*((context.width+7)/8)+x/8);
+                if(record && gpuRecords[record].history[2]!=UINT32_MAX) {
+                    const auto [bounds,inserted]=expectedTiles[record].try_emplace(
+                        (y/8)*((context.width+7)/8)+x/8,std::array<uint32_t,4>{7u,7u,0u,0u});
+                    auto& rect=bounds->second;
+                    rect={(std::min)(rect[0],x%8),(std::min)(rect[1],y%8),(std::max)(rect[2],x%8),(std::max)(rect[3],y%8)};
+                }
             }
             using MaterialTile=std::pair<uint32_t,uint32_t>;
             std::vector<std::set<MaterialTile>> expectedBuckets(materialWork->commandCount);
             for(uint32_t record=1; record<expectedTiles.size(); ++record)
-                for(const auto tile:expectedTiles[record])
-                    expectedBuckets.at(gpuRecords[record].history[2]).emplace(record,tile);
+                for(const auto& [tile,rect]:expectedTiles[record]) {
+                    // MaterialGraphTilePacket.slang: 2-pixel cells above the 24-bit tile index.
+                    const uint32_t word=tile|((rect[0]/2)<<24)|((rect[1]/2)<<26)|((rect[2]/2)<<28)|((rect[3]/2)<<30);
+                    expectedBuckets.at(gpuRecords[record].history[2]).emplace(record,word);
+                    ++tilePacketCount;
+                    tileRectPixels+=uint64_t(rect[2]/2-rect[0]/2+1)*(rect[3]/2-rect[1]/2+1)*4;
+                }
             uint32_t prefix{};
             for(uint32_t bucket=0; bucket<expectedBuckets.size(); ++bucket) {
                 std::array<uint32_t,4> range{};
@@ -4754,6 +4766,8 @@ void Run(const std::filesystem::path& root, std::string_view mode = {}, const st
         }
         if (mode == "--visibility-reconstruction-only") std::cout << "METEOR_VISIBILITY_RECONSTRUCTION_OK frames=" << sceneCompositionFrames << " partitions=3 footprintFrames=8 validation=0\n";
         if (mode == "--hw-visibility-only") std::cout << "METEOR_HW_VISIBILITY_OK frames=" << sceneCompositionFrames << " partitions=3 validation=0\n";
+        std::cout << "LX_MATERIAL_TILE_DENSITY packets=" << tilePacketCount << " fullTilePixels=" << tilePacketCount * 64
+                  << " rectPixels=" << tileRectPixels << '\n';
         std::cout << "LX_MATERIAL_BUCKET_OK frames=" << sceneCompositionFrames << " validation=0\n";
         return;
     }
@@ -5230,6 +5244,8 @@ void Run(const std::filesystem::path& root, std::string_view mode = {}, const st
 #endif
     pool.Shutdown();
     device.Shutdown();
+    std::cout << "LX_MATERIAL_TILE_DENSITY packets=" << tilePacketCount << " fullTilePixels=" << tilePacketCount * 64
+              << " rectPixels=" << tileRectPixels << '\n';
     std::cout << "LX_MATERIAL_RASTER_SURFACE_OK checks=" << checks << " gpuComponents=" << gpuComponents
               << " frames=7 compiled=24 covered=" << coveredPixels << " background=" << backgroundPixels
               << " far=" << farPixels << " fractionalLods=" << fractionalLods << " maxNormalizedError=" << maxError

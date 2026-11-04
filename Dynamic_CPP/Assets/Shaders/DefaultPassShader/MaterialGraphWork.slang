@@ -3,6 +3,7 @@
 #include "Includes/MeteorVisibilityContract.slang"
 #include "Includes/MaterialGraphSceneRecord.slang"
 #include "Includes/MaterialGraphPacketScan.slang"
+#include "Includes/MaterialGraphTilePacket.slang"
 Texture2D<uint2> visibility : register(t0);
 StructuredBuffer<LXSceneGpuRecord> sceneRecords : register(t1);
 StructuredBuffer<LXFrameGeometryRecord> geometryTable : register(t2);
@@ -46,9 +47,22 @@ void ScatterMaterialTiles(uint lane : SV_GroupIndex, uint3 tile : SV_GroupID)
     uint record, bucket;
     if (TileRecord(lane, tile.xy, record, bucket))
     {
+        // 같은 record가 덮은 pixel의 경계만 consumer가 래스터한다. tile 전체를
+        // record 수만큼 겹쳐 그려 discard하던 pixel 작업을 줄인다.
+        uint2 first = uint2(7u, 7u);
+        uint2 last = uint2(0u, 0u);
+        for (uint other = 0; other < 64u; ++other)
+        {
+            if (records[other] == record)
+            {
+                const uint2 local = uint2(other & 7u, other >> 3u);
+                first = min(first, local);
+                last = max(last, local);
+            }
+        }
         uint local;
         InterlockedAdd(lx_packet_ranges[bucket].z, 1, local);
         const uint offset = lx_packet_ranges[bucket].x + local;
-        lx_packets[offset] = uint2(record, tile.y * ((lx_packet_width + 7) / 8) + tile.x);
+        lx_packets[offset] = uint2(record, LXTilePacketEncode(tile.y * ((lx_packet_width + 7) / 8) + tile.x, first, last));
     }
 }

@@ -1,6 +1,7 @@
 #pragma once
 #define LX_SCENE_VOLUME_TRANSPORT 1
 #include "MaterialGraphSurfacePoint.slang"
+#include "MaterialGraphTilePacket.slang"
 #include "MaterialEvaluation.slang"
 #include "PrincipledIblLookup.slang"
 #include "PbrCoverage.slang"
@@ -867,12 +868,15 @@ void LXSceneReconstructMS(uint lane : SV_GroupIndex, uint3 group : SV_GroupID,
     SetMeshOutputCounts(4u * uint(valid), 2u * uint(valid));
     if (!valid) return;
     const uint2 packet = lx_scenePackets[range.x + index];
-    const uint record = packet.x, tile = packet.y;
+    const uint record = packet.x, tile = LXTilePacketTile(packet.y);
     const uint grid = (lx_width + 7u) / 8u;
     const uint2 origin = uint2(tile % grid, tile / grid) * 8u;
+    uint2 first, end;
+    LXTilePacketBounds(packet.y, first, end);
     if (lane < 4u) {
         LXSceneVertex v = (LXSceneVertex)0;
-        const float2 pixel = min(origin + uint2(lane & 1u, lane >> 1u) * 8u, uint2(lx_width,lx_height));
+        const uint2 corner = uint2((lane & 1u) != 0u ? end.x : first.x, (lane & 2u) != 0u ? end.y : first.y);
+        const float2 pixel = min(origin + corner, uint2(lx_width,lx_height));
         v.clip = float4(pixel / float2(lx_width,lx_height) * float2(2,-2) + float2(-1,1),0,1);
         v.reconstruction = 1u;
         v.record = record;

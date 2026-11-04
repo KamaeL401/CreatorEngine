@@ -1,6 +1,7 @@
 #include "Includes/MaterialGraphPrimitiveCacheTypes.slang"
 #include "Includes/MeshletGeometryAccess.slang"
 #include "Includes/LxMeshletGpuContract.slang"
+#include "Includes/MaterialGraphTilePacket.slang"
 
 cbuffer LXPrimitiveCacheConstants : register(b0)
 {
@@ -62,7 +63,8 @@ void PopulatePrimitiveCache(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
     const uint2 packet = validPacket ? lx_cachePackets[range.x + uint(flat)] : uint2(0u);
     const bool validRecord = packet.x != 0u && packet.x < lx_cacheRecordCount;
     const uint grid = (lx_cacheWidth + 7u) / 8u;
-    const uint2 pixel = uint2(packet.y % grid, packet.y / grid) * 8u + uint2(lane & 7u, lane >> 3u);
+    const uint tile = LXTilePacketTile(packet.y);
+    const uint2 pixel = uint2(tile % grid, tile / grid) * 8u + uint2(lane & 7u, lane >> 3u);
     const LXSceneGpuRecord record = validRecord ? lx_cacheRecords[packet.x] : (LXSceneGpuRecord)0;
     uint address = 0u;
     if (validPacket && validRecord && pixel.x < lx_cacheWidth && pixel.y < lx_cacheHeight)

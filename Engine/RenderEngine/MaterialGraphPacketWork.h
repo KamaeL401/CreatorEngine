@@ -15,6 +15,8 @@ namespace material_graph
     struct PacketDispatchWork final
     {
         static constexpr uint32_t ScanWidth = PacketDispatchPlan::ScanWidth;
+        // MaterialGraphTilePacket.slang의 kLXTilePacketTileMask와 같은 한계.
+        static constexpr uint64_t kTilePacketTileLimit = 1ull << 24;
         struct Constants
         {
             uint32_t inputCount{}, bucketCount{}, packetCapacity{}, dispatchWidth{};
@@ -94,6 +96,12 @@ namespace material_graph
                 !sliceCapacity || !caps.maxGroupCountZ)
             {
                 error = "METEOR packet capacity or mesh dispatch limits are invalid.";
+                return false;
+            }
+            // Tile packets keep the 8x8 tile index in 24 bits; the high byte holds coverage.
+            if ((uint64_t(width) + 7u) / 8u * ((uint64_t(height) + 7u) / 8u) > kTilePacketTileLimit)
+            {
+                error = "METEOR tile packets exceed their 24-bit tile index.";
                 return false;
             }
             values.inputCount = inputCount;
