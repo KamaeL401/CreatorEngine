@@ -2733,6 +2733,13 @@ DataSystem::~DataSystem()
 
 void DataSystem::Initialize()
 {
+#if defined(_WIN32)
+    // Each pinned cooked artifact holds one CRT FILE. Concurrent preparation of a
+    // large scene (Sponza alone pins 241 artifacts) exceeds the CRT default of 512
+    // and the next pin fails as an unopenable backing. 8192 is the CRT maximum.
+    static const int stdioLimit = _setmaxstdio(8192);
+    (void)stdioLimit;
+#endif
     auto registry = own::make_shared<AssetMetaRegistry>();
     own::shared_owner<AssetMetaRegistry> retiredRegistry;
     {

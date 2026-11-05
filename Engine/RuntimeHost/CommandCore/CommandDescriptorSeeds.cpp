@@ -164,7 +164,7 @@ namespace CommandCore
             { "model.async", CommandCost::Long, "<path>|status|wait|probe <guard-path>", "Incremental model placement and cancellation checks", CommandClass::Probe, CommandLiveness::Live, false, CommandRoles::Editor, "", false, true },
             { "model.load", CommandCost::Long, "<경로>", "모델을 에셋으로 임포트한다(fbx/gltf/glb/obj)", CommandClass::EngineService, CommandLiveness::Live, false, CommandRoles::Editor, "path" },
             { "model.loadcached", CommandCost::Long, "<모델 경로>", "에디터 드롭 경로(LoadCachedModelShared)로 모델을 연다", CommandClass::EngineService, CommandLiveness::Live, false, CommandRoles::Editor, "path" },
-            { "model.place", CommandCost::Frames, "<이름>", "임포트한 모델을 활성 씬에 배치한다", CommandClass::EditorOperation, CommandLiveness::Live, false, CommandRoles::Editor, "model", true },
+            { "model.place", CommandCost::Frames, "<이름 | 모델 경로>", "임포트한 모델을 활성 씬에 배치한다(경로는 같은 stem의 다른 에셋과 구분한다)", CommandClass::EditorOperation, CommandLiveness::Live, false, CommandRoles::Editor, "model", true },
             { "model.preview.bake", CommandCost::Long, "<output-directory>", "Write a verified package from the current editor material preview", CommandClass::EngineService, CommandLiveness::Live, false, CommandRoles::Editor, "directory", false, false },
             { "object.create", CommandCost::Frames, "<이름> [타입]", "빈 오브젝트를 만든다(Empty/Light/Camera/Mesh)", CommandClass::EditorOperation, CommandLiveness::Live, false, CommandRoles::Editor, "name,type=Empty", true },
             { "object.delete", CommandCost::Frames, "<target>", "Delete an object subtree with Undo", CommandClass::EditorOperation, CommandLiveness::Live, false, CommandRoles::Editor, "target", true },

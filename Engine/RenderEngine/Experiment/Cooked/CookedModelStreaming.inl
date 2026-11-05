@@ -476,10 +476,13 @@ bool LoadModelGeometryStreamMetadata(ResolvedAssetEntry& resolved,
             auto cpuSource = resolved.byteSource;
             Require(ModelGeometryStreamIdentity(resolved.blob.artifactPath, expected),
                     "No manifest-bound thin metadata identity");
-            Require(CaptureArtifactSource(resolved.byteSource, resolved.blob.artifactPath, failure) &&
-                        resolved.byteSource->Size(resolved.blob.artifactPath, total, failure) &&
-                        total == resolved.blob.byteSize,
-                    "Cannot capture exact streaming artifact");
+            const bool captured = CaptureArtifactSource(resolved.byteSource, resolved.blob.artifactPath, failure) &&
+                                  resolved.byteSource->Size(resolved.blob.artifactPath, total, failure) &&
+                                  total == resolved.blob.byteSize;
+            const std::string captureMessage = "Cannot capture exact streaming artifact " +
+                                               std::string(resolved.blob.artifactPath) + ": " + failure + " (size " +
+                                               std::to_string(total) + "/" + std::to_string(resolved.blob.byteSize) + ")";
+            Require(captured, captureMessage.c_str());
             ce::fixed_array<std::byte, 12> header{};
             uint32_t prefix{};
             Require(resolved.byteSource->ReadAt(resolved.blob.artifactPath, 0, header, failure) &&

@@ -265,6 +265,9 @@ namespace material_graph
         std::uint64_t graphEpoch{};
         ce::fixed_array<RGHandle, 4> graphBuffers;
         std::uint64_t bytes{}, recording{}, completion{};
+        // Completion of the upload's own submission. `completion` also advances
+        // with every later read lease, so it cannot decide residency.
+        std::uint64_t uploadCompletion{};
         RHIUploadTransactionState state{RHIUploadTransactionState::Recording};
         bool prepared{};
         std::atomic<bool> usable{};
@@ -348,6 +351,7 @@ namespace material_graph
                     else if (entry->state == RHIUploadTransactionState::Recording && entry->recording == recording)
                     {
                         entry->state = RHIUploadTransactionState::Queued;
+                        entry->uploadCompletion = completion.value;
                     }
                 }
                 recordings.erase(found);
@@ -359,7 +363,9 @@ namespace material_graph
             completed = std::max(completed, value);
             for (auto& entry : entries)
             {
-                if (entry->state == RHIUploadTransactionState::Queued && entry->completion <= completed)
+                // A mesh read every frame keeps pushing `completion` past the GPU;
+                // gating on it keeps the entry Queued, and each new recording re-uploads it.
+                if (entry->state == RHIUploadTransactionState::Queued && entry->uploadCompletion <= completed)
                 {
                     entry->state = RHIUploadTransactionState::Resident;
                     if (entry->sparse)
@@ -1547,7 +1553,10 @@ namespace material_graph
         using Key = ScenePlanCache::Key;
         using Entry = ScenePlanCache::Entry;
         constexpr std::uint64_t maxCachedBytes = 128ull << 20;
-        constexpr std::size_t maxEntries = 64;
+        // Bytes bound the cache. A count below a scene's distinct geometries
+        // (Sponza alone has 120) cycles the FIFO every frame: each draw rebuilds
+        // its plan, gets a new identity and misses the static GPU cache.
+        constexpr std::size_t maxEntries = 4096;
 
         const auto& geometry = draw.modelMeshView;
         if (geometry.sourceLodIndex != 0 || !geometry.Meshlets() ||

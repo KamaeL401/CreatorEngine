@@ -1097,7 +1097,10 @@ namespace ConsoleCmd
         using namespace CommandCore;
         if (ctx.parts.size() != 2 || ctx.parts[1].empty()) return InvalidArguments("model.place requires a model name");
         Scene* scene = SceneManagers->GetActiveScene();
-        const auto generation = DataSystems->FindModelAssetGenerationByStem(ctx.parts[1]);
+        // A path resolves exactly; a bare stem can match a same-stem cooked .asset first.
+        const bool byPath = std::filesystem::path(ctx.parts[1]).has_extension();
+        const auto generation = byPath ? DataSystems->LoadModelAssetGenerationByPath(ctx.parts[1])
+                                       : DataSystems->FindModelAssetGenerationByStem(ctx.parts[1]);
         if (!scene || !generation) return PreconditionFailed("model.not_found", "Scene or imported model is unavailable");
         Entity* root = nullptr;
         Meta::UndoManager::GetInstance()->Execute(std::make_unique<Meta::LoadModelToSceneObjCommand>(scene, generation, &root));
