@@ -18,7 +18,7 @@ on:
       tools_revision:
         description: Exact commit of the preinstalled private FSharp tooling sibling
         type: string
-        default: 'dcfa051e1354a6caa3ab4389b168429f73a2342e'
+        default: '3351cbc80d7216eb10110c4c8b30dce98aef1d1f'
 
 permissions:
   contents: read
@@ -39,6 +39,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: CreatorEngine
+      - uses: ./CreatorEngine/.github/actions/checkout-reflgen
+        with:
+          deploy-key: ${{ secrets.REFLGEN_DEPLOY_KEY }}
       - name: Check trusted runner and private tooling prerequisites
         env:
           EXPECTED_TOOLS_REVISION: ${{ inputs.tools_revision }}

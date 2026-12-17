@@ -67,7 +67,7 @@ $tool = "$engine\Bin\x64-Debug\Tools\CreatorBuildTool\CreatorBuildTool.exe"
 `--build-native`는 엔진 유지보수자용이며 일반 게임 패키징에서는 지정하지 않는다.
 
 엔진 소스에서 F# 작성 보조 런타임과 생성기를 빌드·배포할 때는 인접한
-[FSharp_Tool_Pakage_for_CreatorEngine](https://github.com/29thnight/FSharp_Tool_Pakage_for_CreatorEngine)
+[FSharp_Tool_Pakage_for_CreatorEngine](https://github.com/KamaeL401/FSharp_Tool_Pakage_for_CreatorEngine)
 저장소를 사용한다. `publish-engine`은 엔진 저장소의 형제 디렉터리에서 이 도구 저장소를 찾는다.
 
 ### F# 입력과 관리 파일 배치

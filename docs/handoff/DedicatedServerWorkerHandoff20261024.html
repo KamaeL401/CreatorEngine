@@ -188,10 +188,10 @@
 <div class="sec-head"><p class="ve-label">§1</p><h2 id="1-받을-자료와-고정-버전">1. 받을 자료와 고정 버전</h2></div>
 <div class="prose"><div class="table-scroll"><table>
 <thead><tr><th>항목</th><th>고정 값 / 받는 위치</th></tr></thead>
-<tbody><tr><td>엔진 저장소</td><td><a href="https://github.com/29thnight/CreatorEngine">29thnight/CreatorEngine</a></td></tr>
-<tr><td>개발 기준 소스</td><td><a href="https://github.com/29thnight/CreatorEngine/tree/6752bf2db16d5a5220c00b5ac667659abafaa4d1"><code>6752bf2db16d5a5220c00b5ac667659abafaa4d1</code></a></td></tr>
-<tr><td>인계 lock·검증 스크립트 기준</td><td><a href="https://github.com/29thnight/CreatorEngine/commit/be057dca750fa2618076584d6c08e1e5d6ee61f6"><code>be057dca750fa2618076584d6c08e1e5d6ee61f6</code></a></td></tr>
-<tr><td>F# 도구 저장소</td><td><a href="https://github.com/29thnight/FSharp_Tool_Pakage_for_CreatorEngine/tree/3351cbc80d7216eb10110c4c8b30dce98aef1d1f">29thnight/FSharp_Tool_Pakage_for_CreatorEngine</a></td></tr>
+<tbody><tr><td>엔진 저장소</td><td><a href="https://github.com/KamaeL401/CreatorEngine">KamaeL401/CreatorEngine</a></td></tr>
+<tr><td>개발 기준 소스</td><td><a href="https://github.com/KamaeL401/CreatorEngine/tree/6752bf2db16d5a5220c00b5ac667659abafaa4d1"><code>6752bf2db16d5a5220c00b5ac667659abafaa4d1</code></a></td></tr>
+<tr><td>인계 lock·검증 스크립트 기준</td><td><a href="https://github.com/KamaeL401/CreatorEngine/commit/be057dca750fa2618076584d6c08e1e5d6ee61f6"><code>be057dca750fa2618076584d6c08e1e5d6ee61f6</code></a></td></tr>
+<tr><td>F# 도구 저장소</td><td><a href="https://github.com/KamaeL401/FSharp_Tool_Pakage_for_CreatorEngine/tree/3351cbc80d7216eb10110c4c8b30dce98aef1d1f">KamaeL401/FSharp_Tool_Pakage_for_CreatorEngine</a></td></tr>
 <tr><td>F# 도구 리비전</td><td><code>3351cbc80d7216eb10110c4c8b30dce98aef1d1f</code></td></tr>
 <tr><td>SDK build ID</td><td><code>5f76f908-9df7-493e-8f39-5d24656a142a</code></td></tr>
 <tr><td>SDK 구성</td><td>Windows x64 / Release / Script API45 / host ABI1 / content ABI <code>creator-content-v1</code></td></tr></tbody></table></div>
@@ -202,7 +202,7 @@
 <li>발신자 PC의 자료 위치: <code>C:\Users\idene\source\repos\CreatorEngine\Build\Handoff\Server-6752bf2db1\Payload</code></li>
 <li>위 경로는 발신자 로컬 경로입니다. 수신자는 별도로 복사받아 아래 예시의 <code>C:\CreatorServerHandoff\Payload</code>처럼 배치합니다.</li>
 <li>원격 Git에는 소스·문서·lock·검증 스크립트가 게시돼 있습니다. 바이너리 자료의 원격 다운로드 URL은 제공되지 않았습니다. 자료를 받지 못했으면 발신자에게 Payload 폴더를 요청하십시오.</li>
-<li>SHA256 정본: <a href="https://github.com/29thnight/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/analysis/ServerHandoffLock20261024.json">고정 커밋의 ServerHandoffLock20261024.json</a>. Payload 안의 동명 사본과 함께 보관합니다.</li>
+<li>SHA256 정본: <a href="https://github.com/KamaeL401/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/analysis/ServerHandoffLock20261024.json">고정 커밋의 ServerHandoffLock20261024.json</a>. Payload 안의 동명 사본과 함께 보관합니다.</li>
 </ul>
 <div class="table-scroll"><table>
 <thead><tr><th>Payload 파일</th><th>용도</th></tr></thead>
@@ -287,7 +287,7 @@ if ((Test-Path $engineSource) -or (Test-Path $fsharpSource)) {
     throw '소스 복원은 비어 있는 새 작업 폴더에서 실행하십시오.'
 }
 
-git clone https://github.com/29thnight/CreatorEngine.git $engineSource
+git clone https://github.com/KamaeL401/CreatorEngine.git $engineSource
 if ($LASTEXITCODE -ne 0) { throw '엔진 저장소 복제 실패' }
 git -C $engineSource checkout --detach 6752bf2db16d5a5220c00b5ac667659abafaa4d1
 if ($LASTEXITCODE -ne 0) { throw '고정 소스 checkout 실패' }
@@ -408,13 +408,13 @@ foreach ($project in @(
 <section class="doc-sec" id="sec-8-계약을-확인할-고정-문서">
 <div class="sec-head"><p class="ve-label">§8</p><h2 id="8-계약을-확인할-고정-문서">8. 계약을 확인할 고정 문서</h2></div>
 <div class="prose"><ul>
-<li><a href="https://github.com/29thnight/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/design/NetworkContractChangePolicy.md">네트워크 계약 6종·ID 원장·변경 절차</a></li>
-<li><a href="https://github.com/29thnight/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/design/SceneObservationContract.md">로컬 엔티티/쓰기 관찰 계약</a></li>
-<li><a href="https://github.com/29thnight/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/design/SimulationTickExchangeContract.md">명령·커밋 snapshot 계약</a></li>
-<li><a href="https://github.com/29thnight/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/design/FSharpScriptingContract.md">F# 저작·수명 계약</a></li>
-<li><a href="https://github.com/29thnight/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/design/HeadlessSceneRuntimeContract.md">기존 Scene/Entity 무렌더 실행 계약</a></li>
-<li><a href="https://github.com/29thnight/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/design/ArchiveParserBoundaryContract.md">Archive/Parser 경계</a></li>
-<li><a href="https://github.com/29thnight/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/analysis/ServerHandoffLock20261024.md">인계 고정 원장</a></li>
+<li><a href="https://github.com/KamaeL401/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/design/NetworkContractChangePolicy.md">네트워크 계약 6종·ID 원장·변경 절차</a></li>
+<li><a href="https://github.com/KamaeL401/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/design/SceneObservationContract.md">로컬 엔티티/쓰기 관찰 계약</a></li>
+<li><a href="https://github.com/KamaeL401/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/design/SimulationTickExchangeContract.md">명령·커밋 snapshot 계약</a></li>
+<li><a href="https://github.com/KamaeL401/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/design/FSharpScriptingContract.md">F# 저작·수명 계약</a></li>
+<li><a href="https://github.com/KamaeL401/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/design/HeadlessSceneRuntimeContract.md">기존 Scene/Entity 무렌더 실행 계약</a></li>
+<li><a href="https://github.com/KamaeL401/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/design/ArchiveParserBoundaryContract.md">Archive/Parser 경계</a></li>
+<li><a href="https://github.com/KamaeL401/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/analysis/ServerHandoffLock20261024.md">인계 고정 원장</a></li>
 </ul>
 <p>실제 콘텐츠/provider와 계약·패키지 변경은 엔진 담당자와 조정합니다. 서버 담당자는 위 확장점을 사용해 네트워크 구현을 진행하고, 공통 씬·수명·고정 틱을 별도로 다시 구현하지 않습니다.</p>
 </div>

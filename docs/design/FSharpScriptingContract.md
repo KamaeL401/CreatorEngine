@@ -24,7 +24,7 @@ type Mover() =
 
 ## 생성·저작·배포
 
-- [도구 저장소](https://github.com/29thnight/FSharp_Tool_Pakage_for_CreatorEngine)의 FCS 분석·파생 wrapper·정적 registry/field accessor/message switch를 사용한다. F# 타입의 lifecycle은 메시지 dispatch에서 제외한다.
+- [도구 저장소](https://github.com/KamaeL401/FSharp_Tool_Pakage_for_CreatorEngine)의 FCS 분석·파생 wrapper·정적 registry/field accessor/message switch를 사용한다. F# 타입의 lifecycle은 메시지 dispatch에서 제외한다.
 - GameScripts/GameScripts.fsproj가 현재 Editor 빌드의 저작 프로젝트다. 별도 GameScripts.csproj는 기존 내부 C# 회귀에 남으며 F# 프로젝트가 참조하지 않는다.
 - Assets/Script/compile.order는 의존 순서대로 상대 .fs 경로를 한 줄에 하나 기록한다. Editor 생성은 새 파일을 마지막에 추가한다. 기존 순서를 알파벳으로 재정렬하지 않는다.
 - SDK에는 공통 실행기 CreatorEngine.ManagedRuntime.dll·deps와 엔진용 FSharp.Core.dll을 Managed 루트에 고정 배포한다. ScriptRuntime 프로젝트는 CopyLocalLockFileAssemblies로 실제 의존성을 배치한다. Scripts 아래에는 게임용 FSharp.Core와 조회 편의용 CreatorEngine.FSharp.Runtime.dll을 따로 배포한다. 이 helper DLL과 엔진 공통 실행기는 별개다. compiler private FSharp.Core도 별도 경로로 보존한다. 고정 CoreFiles/ManagedFiles 목록과 패키지 hash로 누락·변경을 검사한다.
@@ -34,7 +34,7 @@ type Mover() =
 
 ## 사람이 읽는 저작 코드와 생성 코드
 
-[VS Code 작성 도우미](https://github.com/29thnight/FSharp_Tool_Pakage_for_CreatorEngine/blob/3351cbc80d7216eb10110c4c8b30dce98aef1d1f/vscode/README.md)는 현재 컴포넌트의 멤버 위치에서 `On…` 자동완성과 **생명주기 추가** 선택 메뉴를 제공한다. 선택한 일반 멤버만 single/unit 서명으로 삽입하며 기존 훅은 제외한다. 주석·문자열·메서드 본문에는 제안하지 않는다. 파일 저장·빌드·compile.order 변경은 수행하지 않는다. 다른 파일의 기반 타입과 복잡한 F# 구문은 편집 도우미가 추측하지 않으며 최종 검사는 FCS 생성기가 담당한다. [선택적 저작 수용 기록](../analysis/FSharpOptionalLifecycleAcceptance20261023.md)을 따른다.
+[VS Code 작성 도우미](https://github.com/KamaeL401/FSharp_Tool_Pakage_for_CreatorEngine/blob/3351cbc80d7216eb10110c4c8b30dce98aef1d1f/vscode/README.md)는 현재 컴포넌트의 멤버 위치에서 `On…` 자동완성과 **생명주기 추가** 선택 메뉴를 제공한다. 선택한 일반 멤버만 single/unit 서명으로 삽입하며 기존 훅은 제외한다. 주석·문자열·메서드 본문에는 제안하지 않는다. 파일 저장·빌드·compile.order 변경은 수행하지 않는다. 다른 파일의 기반 타입과 복잡한 F# 구문은 편집 도우미가 추측하지 않으며 최종 검사는 FCS 생성기가 담당한다. [선택적 저작 수용 기록](../analysis/FSharpOptionalLifecycleAcceptance20261023.md)을 따른다.
 
 F# 스크립트와 내부 C# 바인딩은 사람이 수정·검토하는 코드다. 공백만 늘리는 대신 다음 기준을 적용한다.
 

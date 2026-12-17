@@ -43,7 +43,9 @@ CreatorEngine은 씬 편집부터 게임 실행과 패키징까지 하나의 작
 - DirectX 12를 지원하는 GPU와 드라이버
 
 ```powershell
-git clone https://github.com/29thnight/CreatorEngine.git
+# Git에 CreatorEngine, reflgen_cpp, F# 도구 비공개 저장소를 읽을 수 있는 계정으로 로그인합니다.
+git clone https://github.com/KamaeL401/FSharp_Tool_Pakage_for_CreatorEngine.git
+git clone https://github.com/KamaeL401/CreatorEngine.git
 Set-Location CreatorEngine
 
 # VCPKG_ROOT를 설치된 vcpkg의 실제 경로로 설정합니다.
@@ -122,7 +124,7 @@ flowchart LR
 
 ## 기여와 커뮤니티
 
-버그 보고, 문서 개선과 코드 변경은 [GitHub Issues](https://github.com/29thnight/CreatorEngine/issues)와 Pull Request로 제안할 수 있습니다. 개발 환경과 변경·검증 기준은 [CONTRIBUTING.md](CONTRIBUTING.md), 참여자 간 행동 기준은 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)에 있습니다.
+버그 보고, 문서 개선과 코드 변경은 [GitHub Issues](https://github.com/KamaeL401/CreatorEngine/issues)와 Pull Request로 제안할 수 있습니다. 개발 환경과 변경·검증 기준은 [CONTRIBUTING.md](CONTRIBUTING.md), 참여자 간 행동 기준은 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)에 있습니다.
 
 ## 라이선스
 

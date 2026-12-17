@@ -96,25 +96,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - name: Read the engine's pinned reflgen revision
-        id: reflgen
+      - uses: ./.github/actions/checkout-reflgen
+        with:
+          deploy-key: ${{ secrets.REFLGEN_DEPLOY_KEY }}
+      - name: Read the pinned vcpkg revision
+        id: manifest
         shell: pwsh
         run: |
-          $port = Get-Content ports/reflgen/portfile.cmake -Raw
-          $match = [regex]::Match($port, 'REPO\s+29thnight/reflgen_cpp\s+REF\s+([0-9a-f]{40})')
-          if (!$match.Success) { throw 'The engine must pin an exact reflgen commit.' }
-          "revision=$($match.Groups[1].Value)" >> $env:GITHUB_OUTPUT
           $manifest = Get-Content vcpkg.json -Raw | ConvertFrom-Json
           "vcpkg=$($manifest.'builtin-baseline')" >> $env:GITHUB_OUTPUT
       - uses: actions/checkout@v4
         with:
-          repository: 29thnight/reflgen_cpp
-          ref: ${{ steps.reflgen.outputs.revision }}
-          path: Build/ReflectionDependency
-      - uses: actions/checkout@v4
-        with:
           repository: microsoft/vcpkg
-          ref: ${{ steps.reflgen.outputs.vcpkg }}
+          ref: ${{ steps.manifest.outputs.vcpkg }}
           path: Build/ReflectionVcpkg
       - name: Bootstrap pinned dependency manager
         shell: pwsh

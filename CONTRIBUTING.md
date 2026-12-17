@@ -13,7 +13,7 @@
 
 ## 버그와 기능 제안
 
-[Issues](https://github.com/29thnight/CreatorEngine/issues)에서 유사한 보고를 확인한 뒤 새 Issue를 작성합니다.
+[Issues](https://github.com/KamaeL401/CreatorEngine/issues)에서 유사한 보고를 확인한 뒤 새 Issue를 작성합니다.
 
 버그 보고에는 재현 단계, 기대·실제 동작, 커밋 hash, Debug/Release·Shipping 여부, Windows·GPU·드라이버와 backend를 포함하십시오. 가능하면 최소 씬·입력과 오류 로그를 첨부합니다. 계정 정보, 개인 경로, 토큰과 비공개 자산은 제거합니다.
 

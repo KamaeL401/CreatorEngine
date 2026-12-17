@@ -1,0 +1,37 @@
+name: Checkout pinned reflgen
+description: Fetch the private port revision and seed the vcpkg Git archive cache.
+inputs:
+  deploy-key:
+    description: Read-only deploy key for reflgen_cpp
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: pin
+      shell: pwsh
+      run: |
+        $port = Get-Content "$env:GITHUB_ACTION_PATH/../../../ports/reflgen/portfile.cmake" -Raw
+        $match = [regex]::Match($port, 'URL\s+https://github\.com/KamaeL401/reflgen_cpp\.git\s+REF\s+([0-9a-f]{40})\b')
+        if (!$match.Success) { throw 'The engine must pin an exact reflgen commit.' }
+        "revision=$($match.Groups[1].Value)" >> $env:GITHUB_OUTPUT
+
+    - uses: actions/checkout@v4
+      with:
+        repository: KamaeL401/reflgen_cpp
+        ref: ${{ steps.pin.outputs.revision }}
+        ssh-key: ${{ inputs.deploy-key }}
+        persist-credentials: false
+        path: Build/ReflectionDependency
+
+    - name: Prepare the archive used by vcpkg_from_git
+      shell: pwsh
+      env:
+        REVISION: ${{ steps.pin.outputs.revision }}
+      run: |
+        $source = Join-Path $env:GITHUB_WORKSPACE 'Build/ReflectionDependency'
+        $downloads = Join-Path $env:RUNNER_TEMP 'CreatorEngineDownloads'
+        New-Item -ItemType Directory -Force $downloads | Out-Null
+
+        git -C $source -c core.autocrlf=false archive $env:REVISION -o "$downloads/reflgen-$env:REVISION.tar.gz"
+        if ($LASTEXITCODE) { throw 'Could not archive the pinned reflgen source.' }
+        "VCPKG_DOWNLOADS=$downloads" >> $env:GITHUB_ENV

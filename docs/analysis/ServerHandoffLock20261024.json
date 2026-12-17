@@ -3,7 +3,7 @@
   "date": "2026-10-24",
   "result": "SERVER_HANDOFF_PINNED",
   "source": {
-    "repository": "https://github.com/29thnight/CreatorEngine",
+    "repository": "https://github.com/KamaeL401/CreatorEngine",
     "revision": "6752bf2db16d5a5220c00b5ac667659abafaa4d1",
     "tree": "e4d49dca8b89aaa76575af8842f2d2f43a9a33d9",
     "bundleBase": "8bb1abfe1d45d41a497156a5ae9ed31453954e6f",
@@ -12,7 +12,7 @@
     "revisionRole": "Full clean source after Artifacts history removal and viewer source relocation"
   },
   "fsharp": {
-    "repository": "https://github.com/29thnight/FSharp_Tool_Pakage_for_CreatorEngine",
+    "repository": "https://github.com/KamaeL401/FSharp_Tool_Pakage_for_CreatorEngine",
     "revision": "3351cbc80d7216eb10110c4c8b30dce98aef1d1f",
     "bundle": "fsharp-tools-3351cbc80d.bundle"
   },

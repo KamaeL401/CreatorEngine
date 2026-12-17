@@ -22,7 +22,7 @@ DEPENDENCIES = {
     "fmt": ("fmtlib/fmt", "1be298e1bd68957e4cd352e1f676f00e07dcfb57"),
     "spdlog": ("gabime/spdlog", "79524ddd08a4ec981b7fea76afd08ee05f83755d"),
     "rapidyaml": ("biojppm/rapidyaml", "f8ac8dd50f4f7916579d55a05ebf9c6488e52670"),
-    "reflgen": ("29thnight/reflgen_cpp", "357971b7f07f48393c0995cdd7fa52bfe29c3c47"),
+    "reflgen": ("KamaeL401/reflgen_cpp", "357971b7f07f48393c0995cdd7fa52bfe29c3c47"),
 }
 BASELINE = "9e593bb18ea69cc5095e012465dcd675a822ed0d"
 PATCHES = {

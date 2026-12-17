@@ -2,7 +2,7 @@
   "name": "reflgen",
   "version": "1.3.0",
   "description": "Macro-free, attribute-driven C++20 reflection with a code generator and MSBuild/CMake integration",
-  "homepage": "https://github.com/29thnight/reflgen_cpp",
+  "homepage": "https://github.com/KamaeL401/reflgen_cpp",
   "license": "MIT AND Apache-2.0 WITH LLVM-exception",
   "supports": "windows & x64 & !uwp",
   "dependencies": [

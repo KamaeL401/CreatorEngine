@@ -15,11 +15,10 @@
 set(VCPKG_BUILD_TYPE release) # 생성기는 도구이고 라이브러리는 헤더뿐이다 — debug 빌드가 필요 없다.
 
 # REFLGEN_SOURCE_BEGIN (recursive native value bindings)
-vcpkg_from_github(
+vcpkg_from_git(
     OUT_SOURCE_PATH SOURCE_PATH
-    REPO 29thnight/reflgen_cpp
+    URL https://github.com/KamaeL401/reflgen_cpp.git
     REF ad8f894d11f9d602f519c7aab9d7e75b3cfbd50d
-    SHA512 f144cb77b0f3496ec4b58819698bd24fa0b8cf4c023ca358891f73bdb06dcaddaad85f203d9041b64cd965b6684443828f8b5ca4b7d005e586fc2b360276218f
     HEAD_REF main
 )
 # REFLGEN_SOURCE_END

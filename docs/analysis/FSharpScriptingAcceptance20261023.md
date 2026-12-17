@@ -5,7 +5,7 @@
 
 **F# 단독 저작·고정 tick, 실제 30/60/144fps와 moving 0틱 GPU gate를 수용했다. 기존 C# 전체 fixture의 F# 이주는 진행 중이다.** ScriptCore는 엔진 내부 C# 바인딩이며 사용자 저작·Editor 생성/감시·배포 컴파일러는 F# 경로다. 이전 OnUpdate 이름을 제거하고 OnTickSimulate(dt), Script API44로 바꿨다. 구형 호스트와 혼합할 수 없다.
 
-[계약](../design/FSharpScriptingContract.md) · [기계 판정·소스 hash](FSharpScriptingAcceptance20261023.json) · [도구 저장소 작업본](https://github.com/29thnight/FSharp_Tool_Pakage_for_CreatorEngine/blob/3351cbc80d7216eb10110c4c8b30dce98aef1d1f/README.md)
+[계약](../design/FSharpScriptingContract.md) · [기계 판정·소스 hash](FSharpScriptingAcceptance20261023.json) · [도구 저장소 작업본](https://github.com/KamaeL401/FSharp_Tool_Pakage_for_CreatorEngine/blob/3351cbc80d7216eb10110c4c8b30dce98aef1d1f/README.md)
 
 ## 구현
 

@@ -54,6 +54,23 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - name: Read the string suite's reflgen revision
+        id: reflgen
+        shell: python
+        run: |
+          import os
+          import runpy
+
+          dependencies = runpy.run_path("Tools/regression/prepare-string-contract-deps.py")["DEPENDENCIES"]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"revision={dependencies['reflgen'][1]}", file=output)
+      - uses: actions/checkout@v4
+        with:
+          repository: KamaeL401/reflgen_cpp
+          ref: ${{ steps.reflgen.outputs.revision }}
+          ssh-key: ${{ secrets.REFLGEN_DEPLOY_KEY }}
+          persist-credentials: false
+          path: Build/StringDependencies/reflgen
       - name: Prepare pinned source dependencies
         run: python Tools/regression/prepare-string-contract-deps.py --directory Build/StringDependencies
       - name: Configure contracts

@@ -93,7 +93,7 @@ Editor 관리 스크립트 네 파일은 먼저 백업한다. 성공·실패 모
 - 실제 DX12 장치와 출력 가능한 오디오 장치를 가진 Windows 세션.
 - Visual Studio 2026 C++ v145, Windows SDK, .NET 10 SDK, PowerShell 7.
 - 사용자 MSBuild에 통합된 vcpkg. 체크아웃은 엔진 `vcpkg.json`의 `builtin-baseline` 커밋과 같아야 한다. 게이트는 프로젝트 빌드 전에 매니페스트 의존성을 설치한다.
-- `GITHUB_WORKSPACE/FSharp_Tool_Pakage_for_CreatorEngine`의 기존 **비공개** F# 도구 체크아웃. 기본 고정 커밋은 `dcfa051e1354a6caa3ab4389b168429f73a2342e`이며 workflow 입력으로 정확한 다른 커밋을 지정할 수 있다. 작업 트리가 깨끗해야 한다.
+- `GITHUB_WORKSPACE/FSharp_Tool_Pakage_for_CreatorEngine`의 기존 **비공개** F# 도구 체크아웃. 복원한 저장소의 기본 고정 커밋은 `3351cbc80d7216eb10110c4c8b30dce98aef1d1f`이며 workflow 입력으로 정확한 다른 커밋을 지정할 수 있다. 작업 트리가 깨끗해야 한다.
 
 엔진 checkout은 `GITHUB_WORKSPACE/CreatorEngine`에 배치되므로 사전 설치한 형제 도구 저장소와 분리된다. 공개 엔진 저장소의 `GITHUB_TOKEN`으로 비공개 도구를 가져오지 않으며 새 비밀 키도 가정하지 않는다. 필수 도구가 없거나 오디오가 대체 모드로 내려가면 게이트가 실패한다. 조건부 건너뛰기로 성공을 만들지 않는다.
 

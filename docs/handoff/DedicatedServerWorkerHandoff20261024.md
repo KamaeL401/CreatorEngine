@@ -10,10 +10,10 @@
 
 | 항목 | 고정 값 / 받는 위치 |
 |---|---|
-| 엔진 저장소 | [29thnight/CreatorEngine](https://github.com/29thnight/CreatorEngine) |
-| 개발 기준 소스 | [`6752bf2db16d5a5220c00b5ac667659abafaa4d1`](https://github.com/29thnight/CreatorEngine/tree/6752bf2db16d5a5220c00b5ac667659abafaa4d1) |
-| 인계 lock·검증 스크립트 기준 | [`be057dca750fa2618076584d6c08e1e5d6ee61f6`](https://github.com/29thnight/CreatorEngine/commit/be057dca750fa2618076584d6c08e1e5d6ee61f6) |
-| F# 도구 저장소 | [29thnight/FSharp_Tool_Pakage_for_CreatorEngine](https://github.com/29thnight/FSharp_Tool_Pakage_for_CreatorEngine/tree/3351cbc80d7216eb10110c4c8b30dce98aef1d1f) |
+| 엔진 저장소 | [KamaeL401/CreatorEngine](https://github.com/KamaeL401/CreatorEngine) |
+| 개발 기준 소스 | [`6752bf2db16d5a5220c00b5ac667659abafaa4d1`](https://github.com/KamaeL401/CreatorEngine/tree/6752bf2db16d5a5220c00b5ac667659abafaa4d1) |
+| 인계 lock·검증 스크립트 기준 | [`be057dca750fa2618076584d6c08e1e5d6ee61f6`](https://github.com/KamaeL401/CreatorEngine/commit/be057dca750fa2618076584d6c08e1e5d6ee61f6) |
+| F# 도구 저장소 | [KamaeL401/FSharp_Tool_Pakage_for_CreatorEngine](https://github.com/KamaeL401/FSharp_Tool_Pakage_for_CreatorEngine/tree/3351cbc80d7216eb10110c4c8b30dce98aef1d1f) |
 | F# 도구 리비전 | `3351cbc80d7216eb10110c4c8b30dce98aef1d1f` |
 | SDK build ID | `5f76f908-9df7-493e-8f39-5d24656a142a` |
 | SDK 구성 | Windows x64 / Release / Script API45 / host ABI1 / content ABI `creator-content-v1` |
@@ -27,7 +27,7 @@ SDK는 위 소스 리비전의 깨끗한 checkout에서 재빌드했습니다. `
 - 발신자 PC의 자료 위치: `C:\Users\idene\source\repos\CreatorEngine\Build\Handoff\Server-6752bf2db1\Payload`
 - 위 경로는 발신자 로컬 경로입니다. 수신자는 별도로 복사받아 아래 예시의 `C:\CreatorServerHandoff\Payload`처럼 배치합니다.
 - 원격 Git에는 소스·문서·lock·검증 스크립트가 게시돼 있습니다. 바이너리 자료의 원격 다운로드 URL은 제공되지 않았습니다. 자료를 받지 못했으면 발신자에게 Payload 폴더를 요청하십시오.
-- SHA256 정본: [고정 커밋의 ServerHandoffLock20261024.json](https://github.com/29thnight/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/analysis/ServerHandoffLock20261024.json). Payload 안의 동명 사본과 함께 보관합니다.
+- SHA256 정본: [고정 커밋의 ServerHandoffLock20261024.json](https://github.com/KamaeL401/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/analysis/ServerHandoffLock20261024.json). Payload 안의 동명 사본과 함께 보관합니다.
 
 | Payload 파일 | 용도 |
 |---|---|
@@ -133,7 +133,7 @@ if ((Test-Path $engineSource) -or (Test-Path $fsharpSource)) {
     throw '소스 복원은 비어 있는 새 작업 폴더에서 실행하십시오.'
 }
 
-git clone https://github.com/29thnight/CreatorEngine.git $engineSource
+git clone https://github.com/KamaeL401/CreatorEngine.git $engineSource
 if ($LASTEXITCODE -ne 0) { throw '엔진 저장소 복제 실패' }
 git -C $engineSource checkout --detach 6752bf2db16d5a5220c00b5ac667659abafaa4d1
 if ($LASTEXITCODE -ne 0) { throw '고정 소스 checkout 실패' }
@@ -262,13 +262,13 @@ foreach ($project in @(
 
 ## 8. 계약을 확인할 고정 문서
 
-- [네트워크 계약 6종·ID 원장·변경 절차](https://github.com/29thnight/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/design/NetworkContractChangePolicy.md)
-- [로컬 엔티티/쓰기 관찰 계약](https://github.com/29thnight/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/design/SceneObservationContract.md)
-- [명령·커밋 snapshot 계약](https://github.com/29thnight/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/design/SimulationTickExchangeContract.md)
-- [F# 저작·수명 계약](https://github.com/29thnight/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/design/FSharpScriptingContract.md)
-- [기존 Scene/Entity 무렌더 실행 계약](https://github.com/29thnight/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/design/HeadlessSceneRuntimeContract.md)
-- [Archive/Parser 경계](https://github.com/29thnight/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/design/ArchiveParserBoundaryContract.md)
-- [인계 고정 원장](https://github.com/29thnight/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/analysis/ServerHandoffLock20261024.md)
+- [네트워크 계약 6종·ID 원장·변경 절차](https://github.com/KamaeL401/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/design/NetworkContractChangePolicy.md)
+- [로컬 엔티티/쓰기 관찰 계약](https://github.com/KamaeL401/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/design/SceneObservationContract.md)
+- [명령·커밋 snapshot 계약](https://github.com/KamaeL401/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/design/SimulationTickExchangeContract.md)
+- [F# 저작·수명 계약](https://github.com/KamaeL401/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/design/FSharpScriptingContract.md)
+- [기존 Scene/Entity 무렌더 실행 계약](https://github.com/KamaeL401/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/design/HeadlessSceneRuntimeContract.md)
+- [Archive/Parser 경계](https://github.com/KamaeL401/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/design/ArchiveParserBoundaryContract.md)
+- [인계 고정 원장](https://github.com/KamaeL401/CreatorEngine/blob/be057dca750fa2618076584d6c08e1e5d6ee61f6/docs/analysis/ServerHandoffLock20261024.md)
 
 실제 콘텐츠/provider와 계약·패키지 변경은 엔진 담당자와 조정합니다. 서버 담당자는 위 확장점을 사용해 네트워크 구현을 진행하고, 공통 씬·수명·고정 틱을 별도로 다시 구현하지 않습니다.
 

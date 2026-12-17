@@ -28,7 +28,7 @@ C# 전용 OnSimulate/Scope.Delay 저작은 제거했고 C++ 소유 OnUpdate 고�
 
 ## PrSM 기존 작업 참조 — 2026-10-22
 
-정본 저장소는 [29thnight/PrSM](https://github.com/29thnight/PrSM)이다. 공개 웹 조회는 404였으며, origin이 같은 로컬 checkout의 HEAD `53ad8d7683d6b7f60ad86c15f0dd95691eb0d296`와 README·docs/implementation-status.md·docs/spec/v1-policy.md를 읽어 대조했다. 원격 최신 commit 확인 또는 이번 실행 검증을 뜻하지 않는다.
+정본 저장소는 [KamaeL401/PrSM](https://github.com/KamaeL401/PrSM)이다. 공개 웹 조회는 404였으며, origin이 같은 로컬 checkout의 HEAD `53ad8d7683d6b7f60ad86c15f0dd95691eb0d296`와 README·docs/implementation-status.md·docs/spec/v1-policy.md를 읽어 대조했다. 원격 최신 commit 확인 또는 이번 실행 검증을 뜻하지 않는다.
 
 - 기존 LLVM/GCCE PrSM은 contract fn, Component metadata, suspend coroutine, gather/first 일부, defer·협조적 취소, ORC/AOT·reload 모의 호스트 경로가 구현된 bounded profile로 기록돼 있다. 이를 새로 만드는 계획으로 세지 않는다.
 - 전체 effect inference·launch·일반 언어 기능과 CreatorEngine production 도입은 잔여 또는 미검증이다. contract fn의 엔진 훅 연결이 Verse식 실패/효과/트랜잭션 전체 구현을 뜻하지 않는다. 52개 정책 결정도 전체 언어 적합 구현과 구분한다.

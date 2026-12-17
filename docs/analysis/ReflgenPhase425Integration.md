@@ -50,7 +50,7 @@ MAT-9 렌더 결과 대조의 잔여 작업은 이 통합 검증과 별도로 �
 - VS **18 Community** 인스턴스 `55b1962e`에 공식 **Reflgen.VisualStudio 1.0.1** VSIX를 설치했다.
   설치 종료 코드 0과 설치된 `extension.vsixmanifest`의 identity
   `Reflgen.VisualStudio.29thnight`·버전 1.0.1을 확인했다.
-- [확장 릴리스](https://github.com/29thnight/reflgen_cpp/releases/tag/v1.0.1)의 VSIX SHA-256:
+- [확장 릴리스 태그](https://github.com/KamaeL401/reflgen_cpp/tree/v1.0.1)의 VSIX SHA-256:
   `44E7F76741BA890CFEC3CBC051823FEEEAFCF0646A8DA479E5176E7EFFF8994D`.
   확장의 IDE 자동완성 기능을 직접 조작한 검증은 하지 않았다.
 - 엔진 manifest/overlay port의 생성기·런타임은 **reflgen 1.0.0**이다.
