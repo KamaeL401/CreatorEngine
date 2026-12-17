@@ -43,7 +43,7 @@ CreatorEngine은 씬 편집부터 게임 실행과 패키징까지 하나의 작
 - DirectX 12를 지원하는 GPU와 드라이버
 
 ```powershell
-# Git에 CreatorEngine, reflgen_cpp, F# 도구 비공개 저장소를 읽을 수 있는 계정으로 로그인합니다.
+# 엔진은 공개 저장소입니다. 비공개 reflgen_cpp와 F# 도구를 읽을 수 있는 계정으로 Git에 로그인합니다.
 git clone https://github.com/KamaeL401/FSharp_Tool_Pakage_for_CreatorEngine.git
 git clone https://github.com/KamaeL401/CreatorEngine.git
 Set-Location CreatorEngine
