@@ -18,7 +18,7 @@ on:
       tools_revision:
         description: Exact commit of the preinstalled private FSharp tooling sibling
         type: string
-        default: '3351cbc80d7216eb10110c4c8b30dce98aef1d1f'
+        default: 'd93dd1668f9a7402fa37ee9ae7f23d82e7782bcd'
 
 permissions:
   contents: read

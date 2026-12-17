@@ -37,7 +37,7 @@ test('retains a local viewer query and selected timeline anchor', () => {
 
 test('pins tracked source links and retains source line anchors', () => {
   const link = resolveDocumentLink('../../Engine/SceneRuntime/Scene.cpp#L12', page, context);
-  assert.match(link.href, /^https:\/\/github.com\/29thnight\/CreatorEngine\/blob\/[0-9a-f]{40}\/Engine\/SceneRuntime\/Scene.cpp#L12$/);
+  assert.match(link.href, /^https:\/\/github.com\/KamaeL401\/CreatorEngine\/blob\/[0-9a-f]{40}\/Engine\/SceneRuntime\/Scene.cpp#L12$/);
   assert.ok(renderDocumentLink(link, '소스').includes('소스 열람 기준'));
 });
 
@@ -47,7 +47,7 @@ test('Tools/build contains authored scripts rather than local build output', () 
 
 test('sibling repository documentation uses its own fixed revision', () => {
   const link = resolveDocumentLink('../../../FSharp_Tool_Pakage_for_CreatorEngine/vscode/README.md', page, context);
-  assert.match(link.href, /FSharp_Tool_Pakage_for_CreatorEngine\/blob\/3351cbc80d7216eb10110c4c8b30dce98aef1d1f\/vscode\/README.md$/);
+  assert.match(link.href, /FSharp_Tool_Pakage_for_CreatorEngine\/blob\/d93dd1668f9a7402fa37ee9ae7f23d82e7782bcd\/vscode\/README.md$/);
 });
 
 test('preserves external URLs, fragments and real missing document failures', () => {

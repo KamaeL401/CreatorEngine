@@ -15,7 +15,7 @@ GameScripts 57개·기본 프로젝트 2개·도구 샘플 7개, 총 F# 66파일
 
 ## VS Code 사용
 
-로컬 VS Code에 `29thnight.creatorengine-fsharp-authoring@0.1.0`을 설치했다. [확장 설명](https://github.com/KamaeL401/FSharp_Tool_Pakage_for_CreatorEngine/blob/3351cbc80d7216eb10110c4c8b30dce98aef1d1f/vscode/README.md)을 따른다.
+로컬 VS Code에 `29thnight.creatorengine-fsharp-authoring@0.1.0`을 설치했다. [확장 설명](https://github.com/KamaeL401/FSharp_Tool_Pakage_for_CreatorEngine/blob/d93dd1668f9a7402fa37ee9ae7f23d82e7782bcd/vscode/README.md)을 따른다.
 
 1. F# 컴포넌트 안의 멤버 위치에서 `On`을 입력하고 `Ctrl+Space`를 누른다. `member this.On`으로 시작할 수도 있다.
 2. 여러 메서드는 명령 팔레트나 우클릭의 **CreatorEngine F#: 생명주기 추가 (Add Lifecycle Methods)**에서 선택한다.

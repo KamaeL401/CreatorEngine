@@ -18,7 +18,7 @@ set(VCPKG_BUILD_TYPE release) # 생성기는 도구이고 라이브러리는 헤
 vcpkg_from_git(
     OUT_SOURCE_PATH SOURCE_PATH
     URL https://github.com/KamaeL401/reflgen_cpp.git
-    REF ad8f894d11f9d602f519c7aab9d7e75b3cfbd50d
+    REF ebf77633fd7e7c194b3ca0255dd1a731c6f16255
     HEAD_REF main
 )
 # REFLGEN_SOURCE_END
